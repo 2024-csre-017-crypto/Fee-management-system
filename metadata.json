@@ -1,0 +1,6 @@
+{
+  "name": "Monarch Academy – Smart Fee Management System",
+  "description": "Complete school fee management, 3-copy printable fee vouchers, payment collection with audit trail, defaulter tracking, financial reports, and Gemini AI analytics for Monarch Academy – Pattoki Campus.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

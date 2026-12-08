@@ -1,0 +1,447 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrapAdmin() {
+      return isSignedIn()
+        && request.auth.token.email is string
+        && request.auth.token.email.lower() == '2024-csre-017@uvas.edu.pk';
+    }
+
+    function userExists() {
+      return exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function currentUser() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isActiveStaff() {
+      return isSignedIn() && (isBootstrapAdmin() || (userExists() && currentUser().active == true));
+    }
+
+    function isAdmin() {
+      return isBootstrapAdmin() || (isActiveStaff() && currentUser().role == 'Administrator');
+    }
+
+    function isAccountant() {
+      return isAdmin() || (isActiveStaff() && currentUser().role == 'Accountant');
+    }
+
+    function isTeacher() {
+      return isSignedIn() && userExists() && currentUser().active == true && currentUser().role == 'Teacher';
+    }
+
+    function isValidStringList(arr, maxLen) {
+      return arr is list && arr.size() <= maxLen && (arr.size() == 0 || (arr[0] is string && arr[0].size() <= 60));
+    }
+
+    function isValidStaffUser(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'active', 'assignedClasses', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'active', 'assignedClasses', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
+        && data.role in ['Administrator', 'Accountant', 'Teacher']
+        && data.active is bool
+        && isValidStringList(data.assignedClasses, 20)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAcademyClass(data, classId) {
+      return data.keys().hasAll([
+          'id', 'name', 'sections', 'monthlyTuitionFee', 'admissionFee',
+          'registrationFee', 'examFee', 'computerFee', 'miscCharges',
+          'sortOrder', 'isSampleData', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'name', 'sections', 'monthlyTuitionFee', 'admissionFee',
+          'registrationFee', 'examFee', 'computerFee', 'miscCharges',
+          'sortOrder', 'isSampleData', 'createdAt', 'updatedAt'
+        ])
+        && data.id == classId
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 60
+        && isValidStringList(data.sections, 10)
+        && data.monthlyTuitionFee is number && data.monthlyTuitionFee >= 0 && data.monthlyTuitionFee <= 1000000
+        && data.admissionFee is number && data.admissionFee >= 0 && data.admissionFee <= 1000000
+        && data.registrationFee is number && data.registrationFee >= 0 && data.registrationFee <= 1000000
+        && data.examFee is number && data.examFee >= 0 && data.examFee <= 1000000
+        && data.computerFee is number && data.computerFee >= 0 && data.computerFee <= 1000000
+        && data.miscCharges is number && data.miscCharges >= 0 && data.miscCharges <= 1000000
+        && data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 1000
+        && data.isSampleData is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStudent(data, studentId) {
+      return data.keys().hasAll([
+          'id', 'studentName', 'fatherName', 'rollNumber', 'admissionNumber',
+          'classId', 'className', 'section', 'contactNumber', 'guardianContact',
+          'admissionDate', 'monthlyFee', 'defaultDiscount', 'photoUrl',
+          'status', 'isSampleData', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'studentName', 'fatherName', 'rollNumber', 'admissionNumber',
+          'classId', 'className', 'section', 'contactNumber', 'guardianContact',
+          'admissionDate', 'monthlyFee', 'defaultDiscount', 'photoUrl',
+          'status', 'isSampleData', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.id == studentId
+        && data.studentName is string && data.studentName.size() >= 2 && data.studentName.size() <= 100
+        && data.fatherName is string && data.fatherName.size() >= 2 && data.fatherName.size() <= 100
+        && data.rollNumber is string && data.rollNumber.size() >= 1 && data.rollNumber.size() <= 32 && data.rollNumber.matches('^[A-Za-z0-9_\\-]+$')
+        && data.admissionNumber is string && data.admissionNumber.size() >= 1 && data.admissionNumber.size() <= 32 && data.admissionNumber.matches('^[A-Za-z0-9_\\-]+$')
+        && isValidId(data.classId)
+        && data.className is string && data.className.size() >= 1 && data.className.size() <= 60
+        && data.section is string && data.section.size() >= 1 && data.section.size() <= 20
+        && data.contactNumber is string && data.contactNumber.size() >= 7 && data.contactNumber.size() <= 30
+        && data.guardianContact is string && data.guardianContact.size() >= 7 && data.guardianContact.size() <= 30
+        && data.admissionDate is string && data.admissionDate.size() == 10 && data.admissionDate.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.monthlyFee is number && data.monthlyFee >= 0 && data.monthlyFee <= 1000000
+        && data.defaultDiscount is number && data.defaultDiscount >= 0 && data.defaultDiscount <= 1000000
+        && data.photoUrl is string && data.photoUrl.size() <= 1000
+        && data.status in ['Active', 'Inactive']
+        && data.isSampleData is bool
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFeeVoucher(data, voucherId) {
+      return data.keys().hasAll([
+          'id', 'voucherNumber', 'studentId', 'studentName', 'fatherName',
+          'rollNumber', 'admissionNumber', 'classId', 'className', 'section',
+          'contactNumber', 'feeMonth', 'issueDate', 'dueDate', 'monthlyFee',
+          'admissionFee', 'registrationFee', 'examFee', 'computerFee',
+          'miscCharges', 'otherCharges', 'previousArrears', 'fine', 'discount',
+          'totalPayable', 'amountPaid', 'remainingBalance', 'status', 'notes',
+          'isSampleData', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'voucherNumber', 'studentId', 'studentName', 'fatherName',
+          'rollNumber', 'admissionNumber', 'classId', 'className', 'section',
+          'contactNumber', 'feeMonth', 'issueDate', 'dueDate', 'monthlyFee',
+          'admissionFee', 'registrationFee', 'examFee', 'computerFee',
+          'miscCharges', 'otherCharges', 'previousArrears', 'fine', 'discount',
+          'totalPayable', 'amountPaid', 'remainingBalance', 'status', 'notes',
+          'isSampleData', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.id == voucherId
+        && isValidId(data.studentId)
+        && data.feeMonth is string && data.feeMonth.size() == 7 && data.feeMonth.matches('^\\d{4}-\\d{2}$')
+        && voucherId == (data.studentId + '_' + data.feeMonth)
+        && data.voucherNumber is string && data.voucherNumber.size() >= 4 && data.voucherNumber.size() <= 40
+        && data.studentName is string && data.studentName.size() >= 2 && data.studentName.size() <= 100
+        && data.fatherName is string && data.fatherName.size() >= 2 && data.fatherName.size() <= 100
+        && data.rollNumber is string && data.rollNumber.size() >= 1 && data.rollNumber.size() <= 32
+        && data.admissionNumber is string && data.admissionNumber.size() >= 1 && data.admissionNumber.size() <= 32
+        && isValidId(data.classId)
+        && data.className is string && data.className.size() >= 1 && data.className.size() <= 60
+        && data.section is string && data.section.size() >= 1 && data.section.size() <= 20
+        && data.contactNumber is string && data.contactNumber.size() <= 30
+        && data.issueDate is string && data.issueDate.size() == 10
+        && data.dueDate is string && data.dueDate.size() == 10
+        && data.monthlyFee is number && data.monthlyFee >= 0
+        && data.admissionFee is number && data.admissionFee >= 0
+        && data.registrationFee is number && data.registrationFee >= 0
+        && data.examFee is number && data.examFee >= 0
+        && data.computerFee is number && data.computerFee >= 0
+        && data.miscCharges is number && data.miscCharges >= 0
+        && data.otherCharges is number && data.otherCharges == (data.admissionFee + data.registrationFee + data.examFee + data.computerFee + data.miscCharges)
+        && data.previousArrears is number && data.previousArrears >= 0
+        && data.fine is number && data.fine >= 0
+        && data.discount is number && data.discount >= 0
+        && data.totalPayable is number && data.totalPayable >= 0
+        && (
+          ((data.monthlyFee + data.otherCharges + data.previousArrears + data.fine - data.discount) >= 0
+            && data.totalPayable == (data.monthlyFee + data.otherCharges + data.previousArrears + data.fine - data.discount))
+          ||
+          ((data.monthlyFee + data.otherCharges + data.previousArrears + data.fine - data.discount) < 0
+            && data.totalPayable == 0)
+        )
+        && data.amountPaid is number && data.amountPaid >= 0 && data.amountPaid <= data.totalPayable
+        && data.remainingBalance is number && data.remainingBalance == (data.totalPayable - data.amountPaid)
+        && data.status in ['Unpaid', 'Partial', 'Paid']
+        && data.notes is string && data.notes.size() <= 300
+        && data.isSampleData is bool
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFeePayment(data, paymentId) {
+      return data.keys().hasAll([
+          'id', 'receiptNumber', 'voucherId', 'voucherNumber', 'studentId',
+          'studentName', 'fatherName', 'rollNumber', 'classId', 'className',
+          'feeMonth', 'amount', 'method', 'referenceNumber', 'paymentDate',
+          'status', 'remarks', 'recordedBy', 'recordedByName', 'isSampleData',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'receiptNumber', 'voucherId', 'voucherNumber', 'studentId',
+          'studentName', 'fatherName', 'rollNumber', 'classId', 'className',
+          'feeMonth', 'amount', 'method', 'referenceNumber', 'paymentDate',
+          'status', 'remarks', 'recordedBy', 'recordedByName', 'isSampleData',
+          'createdAt', 'updatedAt'
+        ])
+        && data.id == paymentId
+        && data.receiptNumber is string && data.receiptNumber.size() >= 4 && data.receiptNumber.size() <= 40
+        && isValidId(data.voucherId)
+        && data.voucherNumber is string && data.voucherNumber.size() >= 4 && data.voucherNumber.size() <= 40
+        && isValidId(data.studentId)
+        && data.studentName is string && data.studentName.size() >= 2 && data.studentName.size() <= 100
+        && data.fatherName is string && data.fatherName.size() >= 2 && data.fatherName.size() <= 100
+        && data.rollNumber is string && data.rollNumber.size() >= 1 && data.rollNumber.size() <= 32
+        && isValidId(data.classId)
+        && data.className is string && data.className.size() >= 1 && data.className.size() <= 60
+        && data.feeMonth is string && data.feeMonth.size() == 7 && data.feeMonth.matches('^\\d{4}-\\d{2}$')
+        && data.amount is number && data.amount > 0 && data.amount <= 5000000
+        && data.method in ['Cash', 'Bank Transfer', 'Online Payment']
+        && data.referenceNumber is string && data.referenceNumber.size() <= 80
+        && data.paymentDate is string && data.paymentDate.size() == 10 && data.paymentDate.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && data.status in ['Completed', 'Corrected']
+        && data.remarks is string && data.remarks.size() <= 300
+        && isValidId(data.recordedBy)
+        && data.recordedByName is string && data.recordedByName.size() >= 1 && data.recordedByName.size() <= 100
+        && data.isSampleData is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPaymentAuditLog(data, logId) {
+      return data.keys().hasAll([
+          'id', 'paymentId', 'receiptNumber', 'voucherId', 'studentId',
+          'studentName', 'previousAmount', 'correctedAmount', 'previousMethod',
+          'correctedMethod', 'reason', 'correctedBy', 'correctedByName', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'paymentId', 'receiptNumber', 'voucherId', 'studentId',
+          'studentName', 'previousAmount', 'correctedAmount', 'previousMethod',
+          'correctedMethod', 'reason', 'correctedBy', 'correctedByName', 'createdAt'
+        ])
+        && data.id == logId
+        && isValidId(data.paymentId)
+        && data.receiptNumber is string && data.receiptNumber.size() >= 4 && data.receiptNumber.size() <= 40
+        && isValidId(data.voucherId)
+        && isValidId(data.studentId)
+        && data.studentName is string && data.studentName.size() >= 2 && data.studentName.size() <= 100
+        && data.previousAmount is number && data.previousAmount >= 0
+        && data.correctedAmount is number && data.correctedAmount >= 0
+        && data.previousMethod is string && data.previousMethod.size() <= 40
+        && data.correctedMethod is string && data.correctedMethod.size() <= 40
+        && data.reason is string && data.reason.size() >= 3 && data.reason.size() <= 400
+        && isValidId(data.correctedBy)
+        && data.correctedByName is string && data.correctedByName.size() >= 1 && data.correctedByName.size() <= 100
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAcademySettings(data) {
+      return data.keys().hasAll([
+          'academyName', 'campusName', 'address', 'currency',
+          'defaultDueDay', 'lateFeeFlat', 'academicSession',
+          'sampleDataLoaded', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'academyName', 'campusName', 'address', 'currency',
+          'defaultDueDay', 'lateFeeFlat', 'academicSession',
+          'sampleDataLoaded', 'updatedAt'
+        ])
+        && data.academyName is string && data.academyName.size() >= 1 && data.academyName.size() <= 100
+        && data.campusName is string && data.campusName.size() >= 1 && data.campusName.size() <= 100
+        && data.address is string && data.address.size() >= 1 && data.address.size() <= 200
+        && data.currency is string && data.currency.size() >= 1 && data.currency.size() <= 10
+        && data.defaultDueDay is int && data.defaultDueDay >= 1 && data.defaultDueDay <= 28
+        && data.lateFeeFlat is number && data.lateFeeFlat >= 0 && data.lateFeeFlat <= 50000
+        && data.academicSession is string && data.academicSession.size() >= 1 && data.academicSession.size() <= 30
+        && data.sampleDataLoaded is bool
+        && data.updatedAt is timestamp;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isSignedIn() && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId)
+        && isSignedIn()
+        && isValidStaffUser(incoming())
+        && incoming().uid == userId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            request.auth.uid == userId
+            && incoming().role == 'Teacher'
+            && incoming().active == true
+            && incoming().assignedClasses.size() == 0
+          )
+        );
+      allow update: if isValidId(userId)
+        && isSignedIn()
+        && isValidStaffUser(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            request.auth.uid == userId
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(userId) && isAdmin() && userId != request.auth.uid;
+    }
+
+    match /classes/{classId} {
+      allow get: if isValidId(classId) && isActiveStaff();
+      allow list: if isActiveStaff();
+      allow create: if isValidId(classId)
+        && isAdmin()
+        && isValidAcademyClass(incoming(), classId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(classId)
+        && isAdmin()
+        && isValidAcademyClass(incoming(), classId)
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(classId) && isAdmin();
+    }
+
+    match /students/{studentId} {
+      allow get: if isValidId(studentId) && (
+        isAccountant() ||
+        (isTeacher() && resource.data.classId in currentUser().assignedClasses)
+      );
+      allow list: if isAccountant() || (
+        isTeacher() && resource.data.classId in currentUser().assignedClasses
+      );
+      allow create: if isValidId(studentId)
+        && isAccountant()
+        && isValidStudent(incoming(), studentId)
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/classes/$(incoming().classId));
+      allow update: if isValidId(studentId)
+        && isAccountant()
+        && isValidStudent(incoming(), studentId)
+        && incoming().id == existing().id
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/classes/$(incoming().classId));
+      allow delete: if isValidId(studentId) && isAdmin();
+    }
+
+    match /vouchers/{voucherId} {
+      allow get: if isValidId(voucherId) && isAccountant();
+      allow list: if isAccountant();
+      allow create: if isValidId(voucherId)
+        && isAccountant()
+        && isValidFeeVoucher(incoming(), voucherId)
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/students/$(incoming().studentId))
+        && exists(/databases/$(database)/documents/classes/$(incoming().classId));
+      allow update: if isValidId(voucherId)
+        && isAccountant()
+        && isValidFeeVoucher(incoming(), voucherId)
+        && incoming().id == existing().id
+        && incoming().studentId == existing().studentId
+        && incoming().feeMonth == existing().feeMonth
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'amountPaid', 'remainingBalance', 'status', 'fine', 'discount',
+            'totalPayable', 'notes', 'updatedAt'
+          ])
+        );
+      allow delete: if false;
+    }
+
+    match /payments/{paymentId} {
+      allow get: if isValidId(paymentId) && isAccountant();
+      allow list: if isAccountant();
+      allow create: if isValidId(paymentId)
+        && isAccountant()
+        && isValidFeePayment(incoming(), paymentId)
+        && incoming().recordedBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/vouchers/$(incoming().voucherId))
+        && exists(/databases/$(database)/documents/students/$(incoming().studentId));
+      allow update: if isValidId(paymentId)
+        && isAccountant()
+        && isValidFeePayment(incoming(), paymentId)
+        && incoming().id == existing().id
+        && incoming().receiptNumber == existing().receiptNumber
+        && incoming().voucherId == existing().voucherId
+        && incoming().studentId == existing().studentId
+        && incoming().recordedBy == existing().recordedBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().status == 'Corrected'
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'amount', 'method', 'referenceNumber', 'status', 'remarks', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    match /payment_audit_logs/{logId} {
+      allow get: if isValidId(logId) && isAccountant();
+      allow list: if isAccountant();
+      allow create: if isValidId(logId)
+        && isAccountant()
+        && isValidPaymentAuditLog(incoming(), logId)
+        && incoming().correctedBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/payments/$(incoming().paymentId));
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    match /settings/{settingId} {
+      allow get: if isValidId(settingId) && isActiveStaff();
+      allow list: if false;
+      allow create: if isValidId(settingId)
+        && isAdmin()
+        && isValidAcademySettings(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(settingId)
+        && isAdmin()
+        && isValidAcademySettings(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /test/connection {
+      allow get: if true;
+    }
+  }
+}

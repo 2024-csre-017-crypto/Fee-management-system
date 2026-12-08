@@ -1,0 +1,239 @@
+{
+  "entities": {
+    "StaffUser": {
+      "title": "StaffUser",
+      "description": "Authorized Monarch Academy staff account and RBAC role assignment.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "role": { "type": "string", "enum": ["Administrator", "Accountant", "Teacher"] },
+        "active": { "type": "boolean" },
+        "assignedClasses": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "role", "active", "assignedClasses", "createdAt", "updatedAt"]
+    },
+    "AcademyClass": {
+      "title": "AcademyClass",
+      "description": "Academic class and monthly fee structure configuration.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "sections": { "type": "array" },
+        "monthlyTuitionFee": { "type": "number" },
+        "admissionFee": { "type": "number" },
+        "registrationFee": { "type": "number" },
+        "examFee": { "type": "number" },
+        "computerFee": { "type": "number" },
+        "miscCharges": { "type": "number" },
+        "sortOrder": { "type": "integer" },
+        "isSampleData": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "name", "sections", "monthlyTuitionFee", "admissionFee",
+        "registrationFee", "examFee", "computerFee", "miscCharges",
+        "sortOrder", "isSampleData", "createdAt", "updatedAt"
+      ]
+    },
+    "Student": {
+      "title": "Student",
+      "description": "Enrolled student record at Monarch Academy Pattoki Campus.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "fatherName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "rollNumber": { "type": "string", "minLength": 1, "maxLength": 32, "pattern": "^[A-Za-z0-9_\\-]+$" },
+        "admissionNumber": { "type": "string", "minLength": 1, "maxLength": 32, "pattern": "^[A-Za-z0-9_\\-]+$" },
+        "classId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "className": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "section": { "type": "string", "minLength": 1, "maxLength": 20 },
+        "contactNumber": { "type": "string", "minLength": 7, "maxLength": 30 },
+        "guardianContact": { "type": "string", "minLength": 7, "maxLength": 30 },
+        "admissionDate": { "type": "string", "maxLength": 20, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "monthlyFee": { "type": "number" },
+        "defaultDiscount": { "type": "number" },
+        "photoUrl": { "type": "string", "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["Active", "Inactive"] },
+        "isSampleData": { "type": "boolean" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "studentName", "fatherName", "rollNumber", "admissionNumber",
+        "classId", "className", "section", "contactNumber", "guardianContact",
+        "admissionDate", "monthlyFee", "defaultDiscount", "photoUrl",
+        "status", "isSampleData", "createdBy", "createdAt", "updatedAt"
+      ]
+    },
+    "FeeVoucher": {
+      "title": "FeeVoucher",
+      "description": "Monthly fee voucher generated per student per month (preventing duplicates via deterministic ID).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "voucherNumber": { "type": "string", "minLength": 4, "maxLength": 40 },
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "fatherName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "rollNumber": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "admissionNumber": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "classId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "className": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "section": { "type": "string", "minLength": 1, "maxLength": 20 },
+        "contactNumber": { "type": "string", "maxLength": 30 },
+        "feeMonth": { "type": "string", "maxLength": 10, "pattern": "^\\d{4}-\\d{2}$" },
+        "issueDate": { "type": "string", "maxLength": 20 },
+        "dueDate": { "type": "string", "maxLength": 20 },
+        "monthlyFee": { "type": "number" },
+        "admissionFee": { "type": "number" },
+        "registrationFee": { "type": "number" },
+        "examFee": { "type": "number" },
+        "computerFee": { "type": "number" },
+        "miscCharges": { "type": "number" },
+        "otherCharges": { "type": "number" },
+        "previousArrears": { "type": "number" },
+        "fine": { "type": "number" },
+        "discount": { "type": "number" },
+        "totalPayable": { "type": "number" },
+        "amountPaid": { "type": "number" },
+        "remainingBalance": { "type": "number" },
+        "status": { "type": "string", "enum": ["Unpaid", "Partial", "Paid"] },
+        "notes": { "type": "string", "maxLength": 300 },
+        "isSampleData": { "type": "boolean" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "voucherNumber", "studentId", "studentName", "fatherName",
+        "rollNumber", "admissionNumber", "classId", "className", "section",
+        "contactNumber", "feeMonth", "issueDate", "dueDate", "monthlyFee",
+        "admissionFee", "registrationFee", "examFee", "computerFee",
+        "miscCharges", "otherCharges", "previousArrears", "fine", "discount",
+        "totalPayable", "amountPaid", "remainingBalance", "status", "notes",
+        "isSampleData", "createdBy", "createdAt", "updatedAt"
+      ]
+    },
+    "FeePayment": {
+      "title": "FeePayment",
+      "description": "Immutable financial payment transaction record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "receiptNumber": { "type": "string", "minLength": 4, "maxLength": 40 },
+        "voucherId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "voucherNumber": { "type": "string", "minLength": 4, "maxLength": 40 },
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "fatherName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "rollNumber": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "classId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "className": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "feeMonth": { "type": "string", "maxLength": 10, "pattern": "^\\d{4}-\\d{2}$" },
+        "amount": { "type": "number" },
+        "method": { "type": "string", "enum": ["Cash", "Bank Transfer", "Online Payment"] },
+        "referenceNumber": { "type": "string", "maxLength": 80 },
+        "paymentDate": { "type": "string", "maxLength": 20, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "status": { "type": "string", "enum": ["Completed", "Corrected"] },
+        "remarks": { "type": "string", "maxLength": 300 },
+        "recordedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "recordedByName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "isSampleData": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "receiptNumber", "voucherId", "voucherNumber", "studentId",
+        "studentName", "fatherName", "rollNumber", "classId", "className",
+        "feeMonth", "amount", "method", "referenceNumber", "paymentDate",
+        "status", "remarks", "recordedBy", "recordedByName", "isSampleData",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "PaymentAuditLog": {
+      "title": "PaymentAuditLog",
+      "description": "Append-only audit trail entry for any payment correction.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "paymentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "receiptNumber": { "type": "string", "minLength": 4, "maxLength": 40 },
+        "voucherId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "studentName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "previousAmount": { "type": "number" },
+        "correctedAmount": { "type": "number" },
+        "previousMethod": { "type": "string", "maxLength": 40 },
+        "correctedMethod": { "type": "string", "maxLength": 40 },
+        "reason": { "type": "string", "minLength": 3, "maxLength": 400 },
+        "correctedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "correctedByName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "paymentId", "receiptNumber", "voucherId", "studentId",
+        "studentName", "previousAmount", "correctedAmount", "previousMethod",
+        "correctedMethod", "reason", "correctedBy", "correctedByName", "createdAt"
+      ]
+    },
+    "AcademySettings": {
+      "title": "AcademySettings",
+      "description": "Global configuration for Monarch Academy – Pattoki Campus.",
+      "type": "object",
+      "properties": {
+        "academyName": { "type": "string", "maxLength": 100 },
+        "campusName": { "type": "string", "maxLength": 100 },
+        "address": { "type": "string", "maxLength": 200 },
+        "currency": { "type": "string", "maxLength": 10 },
+        "defaultDueDay": { "type": "integer" },
+        "lateFeeFlat": { "type": "number" },
+        "academicSession": { "type": "string", "maxLength": 30 },
+        "sampleDataLoaded": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "academyName", "campusName", "address", "currency",
+        "defaultDueDay", "lateFeeFlat", "academicSession",
+        "sampleDataLoaded", "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/StaffUser" },
+      "description": "Authorized staff profiles and RBAC role assignments."
+    },
+    "/classes/{classId}": {
+      "schema": { "$ref": "#/entities/AcademyClass" },
+      "description": "Academy classes and default monthly fee structures."
+    },
+    "/students/{studentId}": {
+      "schema": { "$ref": "#/entities/Student" },
+      "description": "Enrolled student registry with parent contact and monthly fee."
+    },
+    "/vouchers/{voucherId}": {
+      "schema": { "$ref": "#/entities/FeeVoucher" },
+      "description": "Monthly student fee vouchers (deterministic ID studentId_feeMonth prevents duplicates)."
+    },
+    "/payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/FeePayment" },
+      "description": "Fee payment receipts (never silently deleted; corrections logged in payment_audit_logs)."
+    },
+    "/payment_audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/PaymentAuditLog" },
+      "description": "Append-only audit trail for payment corrections."
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/AcademySettings" },
+      "description": "Academy campus settings and operational defaults."
+    }
+  }
+}
