@@ -1,39 +1,141 @@
-import React, { useState } from 'react';
-import { Database, Save, Shield } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Building2, Database, RotateCcw, Save, Shield, Upload, UserCog } from 'lucide-react';
 import { useAcademy } from '../context/AcademyContext';
 import type { StaffUser, UserRole } from '../types/academy';
 import { ACADEMY_INFO } from '../utils/finance';
 import { MonarchCrest } from './MonarchCrest';
 
+const DEFAULT_AVATAR = '/src/assets/images/staff_admin_avatar_1796750938581.jpg';
+
 export function SettingsView() {
   const {
     mode,
+    staffProfile,
     settings,
     staffList,
     classes,
     updateSettings,
+    updateAdminProfile,
     updateStaffRole,
     loadSampleData,
   } = useAcademy();
 
+  // Admin Profile draft state
+  const [adminName, setAdminName] = useState(staffProfile?.displayName ?? '');
+  const [adminPhotoUrl, setAdminPhotoUrl] = useState(staffProfile?.photoUrl ?? '');
+  const [adminPhotoFile, setAdminPhotoFile] = useState<File | null>(null);
+  const [adminPhotoPreview, setAdminPhotoPreview] = useState<string>('');
+  const [savingProfile, setSavingProfile] = useState(false);
+
+  // Institute & Billing draft state
+  const [academyName, setAcademyName] = useState(settings.academyName);
+  const [campusName, setCampusName] = useState(settings.campusName);
+  const [address, setAddress] = useState(settings.address);
+  const [phones, setPhones] = useState(settings.phones ?? ACADEMY_INFO.phones);
+  const [programs, setPrograms] = useState(settings.programs ?? ACADEMY_INFO.programs);
+  const [logoUrl, setLogoUrl] = useState(settings.logoUrl ?? '');
+  const [logoFile, setLogoFile] = useState<File | null>(null);
+  const [logoPreview, setLogoPreview] = useState<string>('');
   const [defaultDueDay, setDefaultDueDay] = useState(String(settings.defaultDueDay));
   const [lateFeeFlat, setLateFeeFlat] = useState(String(settings.lateFeeFlat));
   const [academicSession, setAcademicSession] = useState(settings.academicSession);
   const [saving, setSaving] = useState(false);
+
   const [msg, setMsg] = useState<string | null>(null);
+  const [errMsg, setErrMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    setAdminName(staffProfile?.displayName ?? '');
+    setAdminPhotoUrl(staffProfile?.photoUrl ?? '');
+    setAdminPhotoFile(null);
+    setAdminPhotoPreview('');
+  }, [staffProfile?.displayName, staffProfile?.photoUrl]);
+
+  useEffect(() => {
+    setAcademyName(settings.academyName);
+    setCampusName(settings.campusName);
+    setAddress(settings.address);
+    setPhones(settings.phones ?? ACADEMY_INFO.phones);
+    setPrograms(settings.programs ?? ACADEMY_INFO.programs);
+    setLogoUrl(settings.logoUrl ?? '');
+    setLogoFile(null);
+    setLogoPreview('');
+    setDefaultDueDay(String(settings.defaultDueDay));
+    setLateFeeFlat(String(settings.lateFeeFlat));
+    setAcademicSession(settings.academicSession);
+  }, [settings]);
+
+  const handleSelectAvatar = (file: File | null) => {
+    setAdminPhotoFile(file);
+    if (!file) {
+      setAdminPhotoPreview('');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => setAdminPhotoPreview(typeof reader.result === 'string' ? reader.result : '');
+    reader.readAsDataURL(file);
+  };
+
+  const handleSelectLogo = (file: File | null) => {
+    setLogoFile(file);
+    if (!file) {
+      setLogoPreview('');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => setLogoPreview(typeof reader.result === 'string' ? reader.result : '');
+    reader.readAsDataURL(file);
+  };
+
+  const handleSaveProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingProfile(true);
+    setMsg(null);
+    setErrMsg(null);
+    try {
+      await updateAdminProfile(
+        {
+          displayName: adminName,
+          photoUrl: adminPhotoUrl,
+        },
+        adminPhotoFile
+      );
+      setAdminPhotoFile(null);
+      setAdminPhotoPreview('');
+      setMsg('Admin profile updated successfully.');
+    } catch (err) {
+      setErrMsg(err instanceof Error ? err.message : 'Failed to update admin profile.');
+    } finally {
+      setSavingProfile(false);
+    }
+  };
 
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
     setMsg(null);
+    setErrMsg(null);
     try {
-      await updateSettings({
-        ...settings,
-        defaultDueDay: Math.min(28, Math.max(1, Number(defaultDueDay) || 10)),
-        lateFeeFlat: Math.max(0, Number(lateFeeFlat) || 0),
-        academicSession: academicSession.trim() || '2026-2027',
-      });
-      setMsg('Academy settings saved successfully.');
+      await updateSettings(
+        {
+          ...settings,
+          academyName: academyName.trim() || ACADEMY_INFO.name,
+          campusName: campusName.trim() || ACADEMY_INFO.campus,
+          address: address.trim() || ACADEMY_INFO.address,
+          phones: phones.trim(),
+          programs: programs.trim(),
+          logoUrl,
+          defaultDueDay: Math.min(28, Math.max(1, Number(defaultDueDay) || 10)),
+          lateFeeFlat: Math.max(0, Number(lateFeeFlat) || 0),
+          academicSession: academicSession.trim() || '2026-2027',
+        },
+        logoFile
+      );
+      setLogoFile(null);
+      setLogoPreview('');
+      setMsg('Institute branding & billing settings saved successfully.');
+    } catch (err) {
+      setErrMsg(err instanceof Error ? err.message : 'Failed to save institute settings.');
     } finally {
       setSaving(false);
     }
@@ -67,14 +169,17 @@ export function SettingsView() {
     });
   };
 
+  const activeAvatarSrc = adminPhotoPreview || adminPhotoUrl || DEFAULT_AVATAR;
+  const activeLogoSrc = logoPreview || logoUrl;
+
   return (
     <div className="space-y-6 max-w-5xl">
       <div>
         <h1 className="font-display text-2xl font-bold text-[#6D0F24]">
-          Campus Settings & Role Access
+          Admin Profile, Institute Branding & Settings
         </h1>
         <p className="text-sm text-slate-600 mt-0.5">
-          Manage fee defaults, staff roles (Administrator / Accountant / Teacher), and testing sample data
+          Customize administrator profile, upload institute logo, edit campus details, and manage staff roles
         </p>
       </div>
 
@@ -84,57 +189,261 @@ export function SettingsView() {
         </div>
       )}
 
-      {/* Academy Brand & Signboard Card */}
-      <div className="bg-white border border-rose-100 rounded-lg p-6 grid grid-cols-1 md:grid-cols-3 gap-6 items-center">
-        <div className="md:col-span-1 bg-[#FAF7F8] border border-rose-100 rounded-lg p-2">
-          <img
-            src="/assets/aistudio/image_6afe8b61.png"
-            alt="Monarch Academy Pattoki Campus Official Board"
-            referrerPolicy="no-referrer"
-            className="w-full h-auto rounded object-contain"
-          />
+      {errMsg && (
+        <div role="alert" className="p-3.5 rounded-md bg-red-50 border border-red-200 text-sm text-[#991B1B]">
+          {errMsg}
         </div>
-        <div className="md:col-span-2 flex items-start gap-4">
-          <div className="w-14 h-14 rounded-lg bg-[#6D0F24] p-1 shrink-0">
-            <MonarchCrest className="w-full h-full" variant="maroon" />
-          </div>
-          <div className="space-y-1">
-            <h2 className="font-display text-lg font-bold text-[#6D0F24]">
-              {ACADEMY_INFO.name} · {ACADEMY_INFO.campus}
-            </h2>
-            <p className="text-sm text-slate-700">{ACADEMY_INFO.address}</p>
-            <p className="text-xs font-mono font-semibold text-[#9E1B32]">
-              Contact: {ACADEMY_INFO.phones}
-            </p>
-            <p className="text-xs text-slate-500">Programs: {ACADEMY_INFO.programs}</p>
-          </div>
-        </div>
-      </div>
+      )}
 
-      {/* Campus & Fee Defaults */}
+      {/* Admin Profile Settings */}
+      <form
+        onSubmit={handleSaveProfile}
+        className="bg-white border border-rose-100 rounded-lg p-6 space-y-5"
+      >
+        <div className="flex items-center gap-2 border-b border-rose-100 pb-3">
+          <UserCog className="w-4 h-4 text-[#9E1B32]" />
+          <h2 className="font-display text-base font-bold text-[#6D0F24]">
+            Admin Profile Settings
+          </h2>
+        </div>
+
+        <div className="flex flex-col sm:flex-row sm:items-center gap-5">
+          <div className="flex items-center gap-4">
+            <img
+              src={activeAvatarSrc}
+              alt={adminName || 'Admin profile'}
+              referrerPolicy="no-referrer"
+              className="w-16 h-16 rounded-full object-cover border-2 border-[#6D0F24]/30 shrink-0"
+            />
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <label
+                  htmlFor="admin-avatar-upload"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold border border-rose-200 rounded-md bg-[#FDF4F6] text-[#6D0F24] hover:bg-rose-100 cursor-pointer"
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>{adminPhotoFile ? adminPhotoFile.name : 'Upload Profile Image'}</span>
+                </label>
+                <input
+                  id="admin-avatar-upload"
+                  type="file"
+                  accept="image/*"
+                  onChange={(e) => handleSelectAvatar(e.target.files?.[0] ?? null)}
+                  className="sr-only"
+                />
+                {(adminPhotoUrl || adminPhotoPreview) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAdminPhotoUrl('');
+                      setAdminPhotoFile(null);
+                      setAdminPhotoPreview('');
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium border border-slate-200 rounded-md text-slate-600 hover:bg-slate-50 cursor-pointer"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    <span>Reset Photo</span>
+                  </button>
+                )}
+              </div>
+              <p className="text-[11px] text-slate-500">
+                JPG, PNG, or WEBP up to 2 MB. Shown in the sidebar & audit records.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label htmlFor="admin-display-name" className="block text-xs font-medium text-slate-700 mb-1">
+              Admin Display Name *
+            </label>
+            <input
+              id="admin-display-name"
+              type="text"
+              required
+              minLength={2}
+              maxLength={100}
+              value={adminName}
+              onChange={(e) => setAdminName(e.target.value)}
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+            />
+          </div>
+          <div>
+            <p className="block text-xs font-medium text-slate-700 mb-1">
+              Signed-in Account & Role
+            </p>
+            <div className="px-3 py-2 text-sm bg-[#FAF7F8] border border-rose-100 rounded-md text-slate-700 flex items-center justify-between gap-2">
+              <span className="truncate">{staffProfile?.email}</span>
+              <span className="text-xs font-semibold text-[#6D0F24] shrink-0">
+                {staffProfile?.role}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div className="flex justify-end pt-1">
+          <button
+            type="submit"
+            disabled={savingProfile}
+            className="inline-flex items-center gap-2 px-4 py-2 bg-[#9E1B32] text-white text-sm font-semibold rounded-md hover:bg-[#7F1327] disabled:opacity-60 cursor-pointer"
+          >
+            <Save className="w-4 h-4" />
+            <span>{savingProfile ? 'Saving Profile...' : 'Save Admin Profile'}</span>
+          </button>
+        </div>
+      </form>
+
+      {/* Institute Branding, Logo & Billing Configuration */}
       <form
         onSubmit={handleSaveSettings}
-        className="bg-white border border-rose-100 rounded-lg p-6 space-y-4"
+        className="bg-white border border-rose-100 rounded-lg p-6 space-y-5"
       >
-        <h2 className="font-display text-base font-bold text-[#6D0F24] border-b border-rose-100 pb-3">
-          Academy & Billing Configuration
-        </h2>
+        <div className="flex items-center gap-2 border-b border-rose-100 pb-3">
+          <Building2 className="w-4 h-4 text-[#9E1B32]" />
+          <h2 className="font-display text-base font-bold text-[#6D0F24]">
+            Institute Logo, Branding & Billing Configuration
+          </h2>
+        </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
-          <div>
-            <p className="text-xs font-medium text-slate-500">Academy & Campus</p>
-            <p className="font-semibold text-[#6D0F24] mt-1">
-              {settings.academyName} · {settings.campusName}
-            </p>
-            <p className="text-xs text-slate-600">{settings.address}</p>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 items-center bg-[#FAF7F8] border border-rose-100 rounded-lg p-4">
+          <div className="md:col-span-1 bg-white border border-rose-100 rounded-md p-2">
+            <img
+              src="/assets/aistudio/image_6afe8b61.png"
+              alt="Monarch Academy Pattoki Campus Official Board"
+              referrerPolicy="no-referrer"
+              className="w-full h-auto rounded object-contain"
+            />
           </div>
-          <div>
-            <p className="text-xs font-medium text-slate-500">Default Currency</p>
-            <p className="font-mono font-semibold text-[#6D0F24] mt-1">{settings.currency} (Pakistani Rupees)</p>
+          <div className="md:col-span-2 flex flex-col sm:flex-row sm:items-center gap-4">
+            <div className="w-16 h-16 rounded-lg bg-[#6D0F24] p-1 shrink-0 flex items-center justify-center overflow-hidden border border-[#F5C542]/60">
+              {activeLogoSrc ? (
+                <img
+                  src={activeLogoSrc}
+                  alt={academyName || 'Institute Logo'}
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-contain bg-white rounded"
+                />
+              ) : (
+                <MonarchCrest className="w-full h-full" variant="maroon" />
+              )}
+            </div>
+            <div className="space-y-2 flex-1 min-w-0">
+              <div>
+                <h3 className="font-display text-base font-bold text-[#6D0F24] truncate">
+                  {academyName || ACADEMY_INFO.name} · {campusName || ACADEMY_INFO.campus}
+                </h3>
+                <p className="text-xs text-slate-600 truncate">{address || ACADEMY_INFO.address}</p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <label
+                  htmlFor="institute-logo-upload"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold border border-rose-200 rounded-md bg-white text-[#6D0F24] hover:bg-rose-50 cursor-pointer"
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>{logoFile ? logoFile.name : 'Upload Institute Logo'}</span>
+                </label>
+                <input
+                  id="institute-logo-upload"
+                  type="file"
+                  accept="image/*"
+                  onChange={(e) => handleSelectLogo(e.target.files?.[0] ?? null)}
+                  className="sr-only"
+                />
+                {(logoUrl || logoPreview) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLogoUrl('');
+                      setLogoFile(null);
+                      setLogoPreview('');
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium border border-slate-200 rounded-md bg-white text-slate-600 hover:bg-slate-50 cursor-pointer"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    <span>Use Default Crest</span>
+                  </button>
+                )}
+              </div>
+              <p className="text-[11px] text-slate-500">
+                Displayed across the sidebar, fee vouchers, payment receipts, and exported reports.
+              </p>
+            </div>
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label htmlFor="set-academy-name" className="block text-xs font-medium text-slate-700 mb-1">
+              Institute Name *
+            </label>
+            <input
+              id="set-academy-name"
+              type="text"
+              required
+              maxLength={100}
+              value={academyName}
+              onChange={(e) => setAcademyName(e.target.value)}
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+            />
+          </div>
+          <div>
+            <label htmlFor="set-campus-name" className="block text-xs font-medium text-slate-700 mb-1">
+              Campus Name *
+            </label>
+            <input
+              id="set-campus-name"
+              type="text"
+              required
+              maxLength={100}
+              value={campusName}
+              onChange={(e) => setCampusName(e.target.value)}
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+            />
+          </div>
+          <div className="sm:col-span-2">
+            <label htmlFor="set-address" className="block text-xs font-medium text-slate-700 mb-1">
+              Campus Address *
+            </label>
+            <input
+              id="set-address"
+              type="text"
+              required
+              maxLength={200}
+              value={address}
+              onChange={(e) => setAddress(e.target.value)}
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+            />
+          </div>
+          <div>
+            <label htmlFor="set-phones" className="block text-xs font-medium text-slate-700 mb-1">
+              Contact Phone Numbers
+            </label>
+            <input
+              id="set-phones"
+              type="text"
+              maxLength={100}
+              value={phones}
+              onChange={(e) => setPhones(e.target.value)}
+              className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-md"
+            />
+          </div>
+          <div>
+            <label htmlFor="set-programs" className="block text-xs font-medium text-slate-700 mb-1">
+              Academic Programs
+            </label>
+            <input
+              id="set-programs"
+              type="text"
+              maxLength={200}
+              value={programs}
+              onChange={(e) => setPrograms(e.target.value)}
+              className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2 border-t border-rose-50">
           <div>
             <label htmlFor="set-session" className="block text-xs font-medium text-slate-700 mb-1">
               Academic Session
@@ -163,7 +472,7 @@ export function SettingsView() {
           </div>
           <div>
             <label htmlFor="set-late-fee" className="block text-xs font-medium text-slate-700 mb-1">
-              Standard Late Fee (PKR)
+              Standard Late Fee ({settings.currency})
             </label>
             <input
               id="set-late-fee"
@@ -180,10 +489,10 @@ export function SettingsView() {
           <button
             type="submit"
             disabled={saving}
-            className="inline-flex items-center gap-2 px-4 py-2 bg-[#6D0F24] text-white text-sm font-semibold rounded-md hover:bg-[#861630] cursor-pointer"
+            className="inline-flex items-center gap-2 px-4 py-2 bg-[#6D0F24] text-white text-sm font-semibold rounded-md hover:bg-[#861630] disabled:opacity-60 cursor-pointer"
           >
             <Save className="w-4 h-4" />
-            <span>{saving ? 'Saving...' : 'Save Settings'}</span>
+            <span>{saving ? 'Saving Settings...' : 'Save Institute & Billing Settings'}</span>
           </button>
         </div>
       </form>

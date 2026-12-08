@@ -7,7 +7,11 @@ import { ACADEMY_INFO, formatMonthLabel, formatPKR } from '../utils/finance';
 import { MonarchCrest } from './MonarchCrest';
 
 export function FeeCollectionView() {
-  const { classes, vouchers, collectPayment } = useAcademy();
+  const { classes, vouchers, settings, collectPayment } = useAcademy();
+  const academyName = settings.academyName || ACADEMY_INFO.name;
+  const campusName = settings.campusName || ACADEMY_INFO.campus;
+  const address = settings.address || ACADEMY_INFO.address;
+  const phones = settings.phones || ACADEMY_INFO.phones;
 
   const [searchQuery, setSearchQuery] = useState('');
   const [classFilter, setClassFilter] = useState('all');
@@ -359,12 +363,23 @@ export function FeeCollectionView() {
 
             <div className="border-2 border-[#6D0F24] rounded-sm overflow-hidden text-xs">
               <div className="bg-[#6D0F24] text-white p-3 border-b-2 border-[#F5C542] flex items-center gap-3">
-                <MonarchCrest className="w-11 h-11 shrink-0" variant="white" />
+                {settings.logoUrl ? (
+                  <div className="w-11 h-11 rounded bg-white p-0.5 shrink-0 overflow-hidden flex items-center justify-center">
+                    <img
+                      src={settings.logoUrl}
+                      alt={academyName}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-contain"
+                    />
+                  </div>
+                ) : (
+                  <MonarchCrest className="w-11 h-11 shrink-0" variant="white" />
+                )}
                 <div className="min-w-0 flex-1">
-                  <p className="font-display font-bold text-sm tracking-wide">{ACADEMY_INFO.name}</p>
-                  <p className="text-[11px] font-semibold text-[#FDE68A]">{ACADEMY_INFO.campus}</p>
-                  <p className="text-[10px] text-rose-100 leading-tight">{ACADEMY_INFO.address}</p>
-                  <p className="text-[10px] text-rose-100/90 mt-0.5">{ACADEMY_INFO.phones}</p>
+                  <p className="font-display font-bold text-sm tracking-wide">{academyName}</p>
+                  <p className="text-[11px] font-semibold text-[#FDE68A]">{campusName}</p>
+                  <p className="text-[10px] text-rose-100 leading-tight">{address}</p>
+                  {phones && <p className="text-[10px] text-rose-100/90 mt-0.5">{phones}</p>}
                 </div>
               </div>
               <div className="bg-[#9E1B32] text-white text-center py-1 font-bold tracking-wider">
@@ -422,7 +437,7 @@ export function FeeCollectionView() {
             <div className="no-print flex justify-end gap-2.5 mt-4">
               <button
                 type="button"
-                onClick={() => downloadReceiptPDF(receiptResult.payment, receiptResult.voucher)}
+                onClick={() => downloadReceiptPDF(receiptResult.payment, receiptResult.voucher, settings)}
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-[#6D0F24] text-white rounded-md hover:bg-[#861630] whitespace-nowrap cursor-pointer"
               >
                 <Download className="w-3.5 h-3.5" />

@@ -43,13 +43,16 @@ export function VouchersView() {
   const [adjNotes, setAdjNotes] = useState('');
 
   const activeStudents = useMemo(() => students.filter((s) => s.status === 'Active'), [students]);
+  const resolvedStudentId = activeStudents.some((s) => s.id === selectedStudentId)
+    ? selectedStudentId
+    : activeStudents[0]?.id ?? '';
 
   const targetStudents = useMemo(() => {
     if (genScope === 'class') {
       return activeStudents.filter((s) => s.classId === selectedClassId);
     }
-    return activeStudents.filter((s) => s.id === selectedStudentId);
-  }, [activeStudents, genScope, selectedClassId, selectedStudentId]);
+    return activeStudents.filter((s) => s.id === resolvedStudentId);
+  }, [activeStudents, genScope, resolvedStudentId, selectedClassId]);
 
   const availableMonths = useMemo(
     () => Array.from(new Set(vouchers.map((v) => v.feeMonth))).sort((a, b) => b.localeCompare(a)),
@@ -239,7 +242,7 @@ export function VouchersView() {
               </label>
               <select
                 id="v-student"
-                value={selectedStudentId}
+                value={resolvedStudentId}
                 onChange={(e) => setSelectedStudentId(e.target.value)}
                 className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
               >

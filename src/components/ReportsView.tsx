@@ -28,7 +28,7 @@ const REPORT_OPTIONS: { id: ReportType; label: string }[] = [
 ];
 
 export function ReportsView() {
-  const { classes, students, vouchers, payments } = useAcademy();
+  const { classes, students, vouchers, payments, settings } = useAcademy();
   const today = new Date().toISOString().slice(0, 10);
 
   const [reportType, setReportType] = useState<ReportType>('monthly');
@@ -36,6 +36,9 @@ export function ReportsView() {
   const [selectedMonth, setSelectedMonth] = useState(today.slice(0, 7));
   const [selectedYear, setSelectedYear] = useState(today.slice(0, 4));
   const [selectedStudentId, setSelectedStudentId] = useState(students[0]?.id ?? '');
+  const resolvedStudentId = students.some((s) => s.id === selectedStudentId)
+    ? selectedStudentId
+    : students[0]?.id ?? '';
 
   const reportData = useMemo((): {
     title: string;
@@ -124,7 +127,7 @@ export function ReportsView() {
         };
       }
       case 'student-ledger': {
-        const st = students.find((s) => s.id === selectedStudentId) ?? students[0];
+        const st = students.find((s) => s.id === resolvedStudentId) ?? students[0];
         const stVouchers = st ? vouchers.filter((v) => v.studentId === st.id) : [];
         const totalOut = stVouchers.reduce((s, v) => s + v.remainingBalance, 0);
         return {
@@ -236,6 +239,7 @@ export function ReportsView() {
               exportReportPDF({
                 ...reportData,
                 filename: `Monarch_${reportType}_${today}.pdf`,
+                settings,
               })
             }
             disabled={reportData.rows.length === 0}
@@ -252,6 +256,7 @@ export function ReportsView() {
                 columns: reportData.columns,
                 rows: reportData.rows,
                 filename: `Monarch_${reportType}_${today}.xlsx`,
+                settings,
               })
             }
             disabled={reportData.rows.length === 0}
@@ -337,7 +342,7 @@ export function ReportsView() {
             </label>
             <select
               id="rep-student"
-              value={selectedStudentId}
+              value={resolvedStudentId}
               onChange={(e) => setSelectedStudentId(e.target.value)}
               className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
             >

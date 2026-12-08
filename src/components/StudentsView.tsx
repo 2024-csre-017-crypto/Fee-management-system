@@ -7,6 +7,7 @@ import { formatMonthLabel, formatPKR } from '../utils/finance';
 export function StudentsView() {
   const {
     staffProfile,
+    settings,
     classes,
     students,
     vouchers,
@@ -29,7 +30,9 @@ export function StudentsView() {
   const [deleteTarget, setDeleteTarget] = useState<Student | null>(null);
 
   const [formError, setFormError] = useState<string | null>(null);
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   // Form states
   const [studentName, setStudentName] = useState('');
@@ -165,12 +168,18 @@ export function StudentsView() {
   const handleConfirmDelete = async () => {
     if (!deleteTarget) return;
     setFormError(null);
+    setStatusMsg(null);
+    setDeleting(true);
     try {
+      const deletedName = deleteTarget.studentName;
       await removeStudent(deleteTarget.id);
       setDeleteTarget(null);
+      setStatusMsg(`Student "${deletedName}" has been deleted from the student directory.`);
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Delete blocked.');
+      setFormError(err instanceof Error ? err.message : 'Could not delete student.');
       setDeleteTarget(null);
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -189,7 +198,7 @@ export function StudentsView() {
         <div>
           <h1 className="font-display text-2xl font-bold text-[#6D0F24]">Student Directory</h1>
           <p className="text-sm text-slate-600 mt-0.5">
-            {filteredStudents.length} of {students.length} students displayed · Pattoki Campus
+            {filteredStudents.length} of {students.length} students displayed · {settings.campusName || 'Pattoki Campus'}
           </p>
         </div>
         {canWrite && (
@@ -203,6 +212,12 @@ export function StudentsView() {
           </button>
         )}
       </div>
+
+      {statusMsg && (
+        <div role="status" className="p-3.5 rounded-md bg-emerald-50 border border-emerald-200 text-sm text-[#166534]">
+          {statusMsg}
+        </div>
+      )}
 
       {formError && !modalOpen && (
         <div role="alert" className="p-3.5 rounded-md bg-red-50 border border-red-200 text-sm text-[#991B1B]">
@@ -653,16 +668,17 @@ export function StudentsView() {
         <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
           <div role="dialog" aria-modal="true" className="bg-white rounded-lg border border-rose-200 max-w-md w-full p-6">
             <h2 className="font-display text-lg font-bold text-[#6D0F24] mb-2">
-              Confirm Student Removal
+              Confirm Student Deletion
             </h2>
             <p className="text-sm text-slate-600 mb-5">
-              Are you sure you want to delete <strong>{deleteTarget.studentName}</strong> (Adm No:{' '}
-              {deleteTarget.admissionNumber})? Students with existing fee vouchers cannot be deleted
-              and should be marked Inactive instead.
+              Are you sure you want to permanently delete <strong>{deleteTarget.studentName}</strong> (Adm No:{' '}
+              {deleteTarget.admissionNumber})? Their student directory record will be removed, while
+              any historical fee vouchers and payment receipts remain archived in the ledger.
             </p>
             <div className="flex justify-end gap-3">
               <button
                 type="button"
+                disabled={deleting}
                 onClick={() => setDeleteTarget(null)}
                 className="px-4 py-2 text-sm font-medium border border-rose-200 rounded-md text-slate-700 hover:bg-[#FDF4F6] cursor-pointer"
               >
@@ -670,10 +686,11 @@ export function StudentsView() {
               </button>
               <button
                 type="button"
+                disabled={deleting}
                 onClick={() => void handleConfirmDelete()}
-                className="px-4 py-2 text-sm font-semibold bg-[#9E1B32] text-white rounded-md hover:bg-[#7F1327] whitespace-nowrap cursor-pointer"
+                className="px-4 py-2 text-sm font-semibold bg-[#9E1B32] text-white rounded-md hover:bg-[#7F1327] disabled:opacity-60 whitespace-nowrap cursor-pointer"
               >
-                Delete Student
+                {deleting ? 'Deleting...' : 'Delete Student'}
               </button>
             </div>
           </div>

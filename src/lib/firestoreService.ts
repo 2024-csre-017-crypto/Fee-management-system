@@ -35,6 +35,7 @@ export async function ensureStaffUserProfile(params: {
   uid: string;
   email: string;
   displayName: string;
+  photoUrl?: string;
 }): Promise<StaffUser> {
   const userPath = `users/${params.uid}`;
   const userRef = doc(db, 'users', params.uid);
@@ -71,6 +72,7 @@ export async function ensureStaffUserProfile(params: {
   const safeDisplayName =
     (params.displayName || params.email.split('@')[0] || 'Staff Member').trim().slice(0, 100) ||
     'Staff Member';
+  const safePhotoUrl = (params.photoUrl || '').trim().slice(0, 1000);
   const newProfile: StaffUser = {
     uid: params.uid,
     email: params.email.trim().slice(0, 200),
@@ -78,6 +80,7 @@ export async function ensureStaffUserProfile(params: {
     role,
     active: true,
     assignedClasses: [],
+    photoUrl: safePhotoUrl,
   };
   try {
     await setDoc(userRef, {
@@ -117,11 +120,29 @@ export async function updateStaffUserRole(
   }
 }
 
+export async function updateOwnProfile(
+  uid: string,
+  updates: { displayName: string; photoUrl: string }
+): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'users', uid), {
+      displayName: updates.displayName.trim().slice(0, 100),
+      photoUrl: updates.photoUrl.trim().slice(0, 1000),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `users/${uid}`);
+  }
+}
+
 export async function fetchAcademySettings(): Promise<AcademySettings> {
   try {
     const snap = await getDoc(doc(db, 'settings', 'academy'));
     if (snap.exists()) {
-      return snap.data() as AcademySettings;
+      return {
+        ...DEFAULT_ACADEMY_SETTINGS,
+        ...(snap.data() as Partial<AcademySettings>),
+      };
     }
     return DEFAULT_ACADEMY_SETTINGS;
   } catch (err) {
@@ -132,7 +153,17 @@ export async function fetchAcademySettings(): Promise<AcademySettings> {
 export async function saveAcademySettings(settings: AcademySettings): Promise<void> {
   try {
     await setDoc(doc(db, 'settings', 'academy'), {
-      ...settings,
+      academyName: settings.academyName.trim().slice(0, 100),
+      campusName: settings.campusName.trim().slice(0, 100),
+      address: settings.address.trim().slice(0, 200),
+      phones: (settings.phones ?? DEFAULT_ACADEMY_SETTINGS.phones ?? '').trim().slice(0, 100),
+      programs: (settings.programs ?? DEFAULT_ACADEMY_SETTINGS.programs ?? '').trim().slice(0, 200),
+      logoUrl: (settings.logoUrl ?? '').trim().slice(0, 1000),
+      currency: settings.currency.trim().slice(0, 10),
+      defaultDueDay: settings.defaultDueDay,
+      lateFeeFlat: settings.lateFeeFlat,
+      academicSession: settings.academicSession.trim().slice(0, 30),
+      sampleDataLoaded: settings.sampleDataLoaded,
       updatedAt: serverTimestamp(),
     });
   } catch (err) {
@@ -195,6 +226,32 @@ export async function uploadStudentPhoto(studentId: string, file: File): Promise
   }
   const safeExt = (file.name.split('.').pop() || 'jpg').replace(/[^a-zA-Z0-9]/g, '').slice(0, 6);
   const storageRef = ref(storage, `students/${studentId}/photo_${Date.now()}.${safeExt}`);
+  await uploadBytes(storageRef, file, { contentType: file.type });
+  return getDownloadURL(storageRef);
+}
+
+export async function uploadStaffAvatar(uid: string, file: File): Promise<string> {
+  if (!file.type.startsWith('image/')) {
+    throw new Error('Only image files (JPG, PNG, WEBP) are allowed for profile photos.');
+  }
+  if (file.size > 2 * 1024 * 1024) {
+    throw new Error('Profile photo must be smaller than 2 MB.');
+  }
+  const safeExt = (file.name.split('.').pop() || 'jpg').replace(/[^a-zA-Z0-9]/g, '').slice(0, 6);
+  const storageRef = ref(storage, `staff/${uid}/avatar_${Date.now()}.${safeExt}`);
+  await uploadBytes(storageRef, file, { contentType: file.type });
+  return getDownloadURL(storageRef);
+}
+
+export async function uploadInstituteLogo(file: File): Promise<string> {
+  if (!file.type.startsWith('image/')) {
+    throw new Error('Only image files (PNG, JPG, WEBP, SVG) are allowed for the institute logo.');
+  }
+  if (file.size > 2 * 1024 * 1024) {
+    throw new Error('Institute logo must be smaller than 2 MB.');
+  }
+  const safeExt = (file.name.split('.').pop() || 'png').replace(/[^a-zA-Z0-9]/g, '').slice(0, 6);
+  const storageRef = ref(storage, `branding/logo_${Date.now()}.${safeExt}`);
   await uploadBytes(storageRef, file, { contentType: file.type });
   return getDownloadURL(storageRef);
 }

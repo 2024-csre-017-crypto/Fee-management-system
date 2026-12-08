@@ -5,7 +5,7 @@ import { exportReportExcel, exportReportPDF } from '../utils/exports';
 import { computeDefaulters, formatMonthLabel, formatPKR } from '../utils/finance';
 
 export function DefaultersView({ onGoToCollection }: { onGoToCollection: () => void }) {
-  const { classes, students, vouchers, payments } = useAcademy();
+  const { classes, students, vouchers, payments, settings } = useAcademy();
 
   const [classFilter, setClassFilter] = useState('all');
   const [monthFilter, setMonthFilter] = useState('all');
@@ -46,6 +46,7 @@ export function DefaultersView({ onGoToCollection }: { onGoToCollection: () => v
         d.lastPaymentDate || 'Never',
       ]),
       filename: `Monarch_Defaulters_${new Date().toISOString().slice(0, 10)}.pdf`,
+      settings,
     });
   };
 
@@ -64,6 +65,7 @@ export function DefaultersView({ onGoToCollection }: { onGoToCollection: () => v
         d.lastPaymentDate || 'Never',
       ]),
       filename: `Monarch_Defaulters_${new Date().toISOString().slice(0, 10)}.xlsx`,
+      settings,
     });
   };
 

@@ -1,7 +1,7 @@
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import * as XLSX from 'xlsx';
-import type { FeePayment, FeeVoucher } from '../types/academy';
+import type { AcademySettings, FeePayment, FeeVoucher } from '../types/academy';
 import { ACADEMY_INFO, formatMonthLabel, formatPKR } from './finance';
 
 const MAROON_DARK: [number, number, number] = [109, 15, 36]; // #6D0F24
@@ -9,7 +9,31 @@ const MAROON_RUBY: [number, number, number] = [158, 27, 50]; // #9E1B32
 const GOLD_ACCENT: [number, number, number] = [212, 160, 23]; // #D4A017
 const MAROON_TINT: [number, number, number] = [253, 244, 246]; // #FDF4F6
 
-function drawPdfCrownBadge(doc: jsPDF, cx: number, cy: number): void {
+function getBrandInfo(settings?: AcademySettings) {
+  return {
+    name: settings?.academyName || ACADEMY_INFO.name,
+    campus: settings?.campusName || ACADEMY_INFO.campus,
+    address: settings?.address || ACADEMY_INFO.address,
+    phones: settings?.phones ?? ACADEMY_INFO.phones,
+    logoUrl: settings?.logoUrl || '',
+  };
+}
+
+function drawPdfCrownBadge(doc: jsPDF, cx: number, cy: number, logoUrl?: string): void {
+  if (logoUrl && logoUrl.startsWith('data:image/')) {
+    try {
+      const formatMatch = /^data:image\/(png|jpeg|jpg|webp)/i.exec(logoUrl);
+      const format = formatMatch ? (formatMatch[1].toUpperCase() === 'JPG' ? 'JPEG' : formatMatch[1].toUpperCase()) : 'PNG';
+      if (format === 'PNG' || format === 'JPEG') {
+        doc.setFillColor(255, 255, 255);
+        doc.roundedRect(cx - 4.2, cy - 4.2, 8.4, 8.4, 1.2, 1.2, 'F');
+        doc.addImage(logoUrl, format, cx - 3.8, cy - 3.8, 7.6, 7.6);
+        return;
+      }
+    } catch {
+      // Fallback to vector crest below
+    }
+  }
   // Small crisp maroon & gold shield crest inside PDF header
   doc.setFillColor(...GOLD_ACCENT);
   doc.roundedRect(cx - 4.2, cy - 4.2, 8.4, 8.4, 1.5, 1.5, 'F');
@@ -23,7 +47,8 @@ function drawPdfCrownBadge(doc: jsPDF, cx: number, cy: number): void {
   doc.rect(cx - 2.3, cy + 1.6, 4.6, 0.7, 'F');
 }
 
-export function downloadVoucherPDF(voucher: FeeVoucher): void {
+export function downloadVoucherPDF(voucher: FeeVoucher, settings?: AcademySettings): void {
+  const brand = getBrandInfo(settings);
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
   const copies = ['1. STUDENT COPY', '2. OFFICE COPY', '3. BANK / PAYMENT COPY'];
   const pageWidth = doc.internal.pageSize.getWidth(); // 297mm
@@ -43,20 +68,22 @@ export function downloadVoucherPDF(voucher: FeeVoucher): void {
     doc.setFillColor(...MAROON_DARK);
     doc.rect(x, y, colWidth, 23, 'F');
 
-    drawPdfCrownBadge(doc, x + 8.5, y + 8.5);
+    drawPdfCrownBadge(doc, x + 8.5, y + 8.5, brand.logoUrl);
 
     doc.setTextColor(255, 255, 255);
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(10.5);
-    doc.text(ACADEMY_INFO.name, x + colWidth / 2 + 2.5, y + 6.5, { align: 'center' });
+    doc.text(brand.name, x + colWidth / 2 + 2.5, y + 6.5, { align: 'center' });
 
     doc.setFontSize(7.2);
-    doc.text(ACADEMY_INFO.campus, x + colWidth / 2 + 2.5, y + 11.2, { align: 'center' });
+    doc.text(brand.campus, x + colWidth / 2 + 2.5, y + 11.2, { align: 'center' });
 
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(6.2);
-    doc.text(ACADEMY_INFO.address, x + colWidth / 2, y + 16, { align: 'center' });
-    doc.text(`Ph: ${ACADEMY_INFO.phones}`, x + colWidth / 2, y + 20, { align: 'center' });
+    doc.text(brand.address, x + colWidth / 2, y + 16, { align: 'center' });
+    if (brand.phones) {
+      doc.text(`Ph: ${brand.phones}`, x + colWidth / 2, y + 20, { align: 'center' });
+    }
 
     // Gold hairline accent
     doc.setFillColor(...GOLD_ACCENT);
@@ -171,24 +198,31 @@ export function downloadVoucherPDF(voucher: FeeVoucher): void {
   doc.save(`Voucher_${voucher.voucherNumber}_${voucher.studentName.replace(/\s+/g, '_')}.pdf`);
 }
 
-export function downloadReceiptPDF(payment: FeePayment, voucher?: FeeVoucher): void {
+export function downloadReceiptPDF(
+  payment: FeePayment,
+  voucher?: FeeVoucher,
+  settings?: AcademySettings
+): void {
+  const brand = getBrandInfo(settings);
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a5' });
   const pageWidth = doc.internal.pageSize.getWidth();
 
   doc.setFillColor(...MAROON_DARK);
   doc.rect(0, 0, pageWidth, 30, 'F');
-  drawPdfCrownBadge(doc, 16, 14);
+  drawPdfCrownBadge(doc, 16, 14, brand.logoUrl);
 
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(14);
-  doc.text(ACADEMY_INFO.name, pageWidth / 2 + 4, 10, { align: 'center' });
+  doc.text(brand.name, pageWidth / 2 + 4, 10, { align: 'center' });
   doc.setFontSize(9);
-  doc.text(ACADEMY_INFO.campus, pageWidth / 2 + 4, 15.5, { align: 'center' });
+  doc.text(brand.campus, pageWidth / 2 + 4, 15.5, { align: 'center' });
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.2);
-  doc.text(ACADEMY_INFO.address, pageWidth / 2 + 4, 21, { align: 'center' });
-  doc.text(`Ph: ${ACADEMY_INFO.phones}`, pageWidth / 2 + 4, 25.5, { align: 'center' });
+  doc.text(brand.address, pageWidth / 2 + 4, 21, { align: 'center' });
+  if (brand.phones) {
+    doc.text(`Ph: ${brand.phones}`, pageWidth / 2 + 4, 25.5, { align: 'center' });
+  }
 
   doc.setFillColor(...GOLD_ACCENT);
   doc.rect(0, 30, pageWidth, 1, 'F');
@@ -256,17 +290,19 @@ export function exportReportPDF(params: {
   columns: string[];
   rows: (string | number)[][];
   filename: string;
+  settings?: AcademySettings;
 }): void {
+  const brand = getBrandInfo(params.settings);
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
   doc.setFillColor(...MAROON_DARK);
   doc.rect(0, 0, 297, 22, 'F');
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(13);
-  doc.text(`${ACADEMY_INFO.name} – ${ACADEMY_INFO.campus}`, 14, 9.5);
+  doc.text(`${brand.name} – ${brand.campus}`, 14, 9.5);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
-  doc.text(`${ACADEMY_INFO.address} · Ph: ${ACADEMY_INFO.phones}`, 14, 15.5);
+  doc.text(`${brand.address}${brand.phones ? ` · Ph: ${brand.phones}` : ''}`, 14, 15.5);
   doc.text(`Generated: ${new Date().toLocaleDateString('en-PK')}`, 283, 15.5, { align: 'right' });
 
   doc.setTextColor(26, 16, 20);
@@ -295,10 +331,12 @@ export function exportReportExcel(params: {
   columns: string[];
   rows: (string | number)[][];
   filename: string;
+  settings?: AcademySettings;
 }): void {
+  const brand = getBrandInfo(params.settings);
   const aoa = [
-    [ACADEMY_INFO.name, ACADEMY_INFO.campus],
-    [ACADEMY_INFO.address, ACADEMY_INFO.phones],
+    [brand.name, brand.campus],
+    [brand.address, brand.phones],
     [],
     params.columns,
     ...params.rows,

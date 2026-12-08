@@ -19,8 +19,11 @@ import {
   saveAcademySettings,
   saveClass,
   saveStudent,
+  updateOwnProfile,
   updateStaffUserRole,
   updateVoucherAdjustments,
+  uploadInstituteLogo,
+  uploadStaffAvatar,
   uploadStudentPhoto,
 } from '../lib/firestoreService';
 import type {
@@ -100,7 +103,11 @@ interface AcademyContextValue {
     newReference: string;
     reason: string;
   }) => Promise<void>;
-  updateSettings: (next: AcademySettings) => Promise<void>;
+  updateSettings: (next: AcademySettings, logoFile?: File | null) => Promise<void>;
+  updateAdminProfile: (
+    updates: { displayName: string; photoUrl?: string },
+    avatarFile?: File | null
+  ) => Promise<void>;
   updateStaffRole: (uid: string, updates: { role: UserRole; active: boolean; assignedClasses: string[] }) => Promise<void>;
   getAuthHeaders: () => Promise<Record<string, string>>;
 }
@@ -145,6 +152,7 @@ export function AcademyProvider({ children }: { children: React.ReactNode }) {
           uid: user.uid,
           email: user.email || '',
           displayName: user.displayName || 'Academy Staff',
+          photoUrl: user.photoURL || '',
         });
         setStaffProfile(profile);
 
@@ -410,18 +418,12 @@ export function AcademyProvider({ children }: { children: React.ReactNode }) {
 
   const removeStudent = useCallback(
     async (studentId: string) => {
-      const hasFinancials = vouchers.some((v) => v.studentId === studentId);
-      if (hasFinancials) {
-        throw new Error(
-          'Cannot delete student with existing fee vouchers to preserve financial history. Change student status to Inactive instead.'
-        );
-      }
       if (mode === 'live') {
         await deleteStudentRecord(studentId);
       }
       setStudents((prev) => prev.filter((s) => s.id !== studentId));
     },
-    [mode, vouchers]
+    [mode]
   );
 
   const generateVouchersForStudents = useCallback(
@@ -774,13 +776,90 @@ export function AcademyProvider({ children }: { children: React.ReactNode }) {
   );
 
   const updateSettings = useCallback(
-    async (next: AcademySettings) => {
-      if (mode === 'live') {
-        await saveAcademySettings(next);
+    async (next: AcademySettings, logoFile?: File | null) => {
+      let finalLogoUrl = (next.logoUrl ?? '').trim();
+      if (logoFile) {
+        if (!logoFile.type.startsWith('image/')) {
+          throw new Error('Only image files (PNG, JPG, WEBP, SVG) are allowed for the institute logo.');
+        }
+        if (logoFile.size > 2 * 1024 * 1024) {
+          throw new Error('Institute logo must be smaller than 2 MB.');
+        }
+        if (mode === 'live') {
+          finalLogoUrl = await uploadInstituteLogo(logoFile);
+        } else {
+          finalLogoUrl = await new Promise<string>((resolve) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+            reader.readAsDataURL(logoFile);
+          });
+        }
       }
-      setSettings(next);
+
+      const finalSettings: AcademySettings = {
+        ...next,
+        academyName: next.academyName.trim().slice(0, 100) || DEFAULT_ACADEMY_SETTINGS.academyName,
+        campusName: next.campusName.trim().slice(0, 100) || DEFAULT_ACADEMY_SETTINGS.campusName,
+        address: next.address.trim().slice(0, 200) || DEFAULT_ACADEMY_SETTINGS.address,
+        phones: (next.phones ?? '').trim().slice(0, 100),
+        programs: (next.programs ?? '').trim().slice(0, 200),
+        logoUrl: finalLogoUrl,
+        academicSession: next.academicSession.trim().slice(0, 30) || DEFAULT_ACADEMY_SETTINGS.academicSession,
+      };
+
+      if (mode === 'live') {
+        await saveAcademySettings(finalSettings);
+      }
+      setSettings(finalSettings);
     },
     [mode]
+  );
+
+  const updateAdminProfile = useCallback(
+    async (updates: { displayName: string; photoUrl?: string }, avatarFile?: File | null) => {
+      if (!staffProfile) throw new Error('No active staff profile loaded.');
+      const cleanName = updates.displayName.trim().slice(0, 100);
+      if (cleanName.length < 2) {
+        throw new Error('Display name must be at least 2 characters.');
+      }
+
+      let finalPhotoUrl = (updates.photoUrl ?? staffProfile.photoUrl ?? '').trim();
+      if (avatarFile) {
+        if (!avatarFile.type.startsWith('image/')) {
+          throw new Error('Only image files (JPG, PNG, WEBP) are allowed for profile photos.');
+        }
+        if (avatarFile.size > 2 * 1024 * 1024) {
+          throw new Error('Profile photo must be smaller than 2 MB.');
+        }
+        if (mode === 'live') {
+          finalPhotoUrl = await uploadStaffAvatar(staffProfile.uid, avatarFile);
+        } else {
+          finalPhotoUrl = await new Promise<string>((resolve) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+            reader.readAsDataURL(avatarFile);
+          });
+        }
+      }
+
+      if (mode === 'live') {
+        await updateOwnProfile(staffProfile.uid, {
+          displayName: cleanName,
+          photoUrl: finalPhotoUrl,
+        });
+      }
+
+      const updatedProfile: StaffUser = {
+        ...staffProfile,
+        displayName: cleanName,
+        photoUrl: finalPhotoUrl,
+      };
+      setStaffProfile(updatedProfile);
+      setStaffList((prev) =>
+        prev.map((u) => (u.uid === updatedProfile.uid ? updatedProfile : u))
+      );
+    },
+    [mode, staffProfile]
   );
 
   const updateStaffRole = useCallback(
@@ -826,6 +905,7 @@ export function AcademyProvider({ children }: { children: React.ReactNode }) {
       collectPayment,
       correctPayment,
       updateSettings,
+      updateAdminProfile,
       updateStaffRole,
       getAuthHeaders,
     }),
@@ -856,6 +936,7 @@ export function AcademyProvider({ children }: { children: React.ReactNode }) {
       staffProfile,
       students,
       switchSandboxRole,
+      updateAdminProfile,
       updateSettings,
       updateStaffRole,
       upsertClass,

@@ -57,13 +57,14 @@ service cloud.firestore {
 
     function isValidStaffUser(data) {
       return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'active', 'assignedClasses', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'active', 'assignedClasses', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'active', 'assignedClasses', 'photoUrl', 'createdAt', 'updatedAt'])
         && isValidId(data.uid)
         && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
         && data.role in ['Administrator', 'Accountant', 'Teacher']
         && data.active is bool
         && isValidStringList(data.assignedClasses, 20)
+        && (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 1000))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -263,13 +264,16 @@ service cloud.firestore {
           'sampleDataLoaded', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'academyName', 'campusName', 'address', 'currency',
-          'defaultDueDay', 'lateFeeFlat', 'academicSession',
+          'academyName', 'campusName', 'address', 'phones', 'programs', 'logoUrl',
+          'currency', 'defaultDueDay', 'lateFeeFlat', 'academicSession',
           'sampleDataLoaded', 'updatedAt'
         ])
         && data.academyName is string && data.academyName.size() >= 1 && data.academyName.size() <= 100
         && data.campusName is string && data.campusName.size() >= 1 && data.campusName.size() <= 100
         && data.address is string && data.address.size() >= 1 && data.address.size() <= 200
+        && (!('phones' in data) || (data.phones is string && data.phones.size() <= 100))
+        && (!('programs' in data) || (data.programs is string && data.programs.size() <= 200))
+        && (!('logoUrl' in data) || (data.logoUrl is string && data.logoUrl.size() <= 1000))
         && data.currency is string && data.currency.size() >= 1 && data.currency.size() <= 10
         && data.defaultDueDay is int && data.defaultDueDay >= 1 && data.defaultDueDay <= 28
         && data.lateFeeFlat is number && data.lateFeeFlat >= 0 && data.lateFeeFlat <= 50000
@@ -306,7 +310,7 @@ service cloud.firestore {
           isAdmin() ||
           (
             request.auth.uid == userId
-            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt'])
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoUrl', 'updatedAt'])
           )
         );
       allow delete: if isValidId(userId) && isAdmin() && userId != request.auth.uid;

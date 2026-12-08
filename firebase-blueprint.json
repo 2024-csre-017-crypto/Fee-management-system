@@ -11,6 +11,7 @@
         "role": { "type": "string", "enum": ["Administrator", "Accountant", "Teacher"] },
         "active": { "type": "boolean" },
         "assignedClasses": { "type": "array" },
+        "photoUrl": { "type": "string", "maxLength": 1000 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -192,6 +193,9 @@
         "academyName": { "type": "string", "maxLength": 100 },
         "campusName": { "type": "string", "maxLength": 100 },
         "address": { "type": "string", "maxLength": 200 },
+        "phones": { "type": "string", "maxLength": 100 },
+        "programs": { "type": "string", "maxLength": 200 },
+        "logoUrl": { "type": "string", "maxLength": 1000 },
         "currency": { "type": "string", "maxLength": 10 },
         "defaultDueDay": { "type": "integer" },
         "lateFeeFlat": { "type": "number" },

@@ -54,6 +54,7 @@ export function SidebarLayout({
   const {
     mode,
     staffProfile,
+    settings,
     switchSandboxRole,
     logout,
     refreshData,
@@ -66,6 +67,10 @@ export function SidebarLayout({
   const role = staffProfile?.role ?? 'Teacher';
   const visibleNav = NAV_ITEMS.filter((item) => item.roles.includes(role));
   const activeItem = visibleNav.find((n) => n.id === activeTab) ?? visibleNav[0];
+  const academyName = settings.academyName || ACADEMY_INFO.name;
+  const campusName = settings.campusName || ACADEMY_INFO.campus;
+  const avatarSrc =
+    staffProfile?.photoUrl || '/src/assets/images/staff_admin_avatar_1796750938581.jpg';
 
   const handleNavClick = (tab: NavTab) => {
     onSelectTab(tab);
@@ -77,14 +82,23 @@ export function SidebarLayout({
       {/* Desktop Maroon & White Sidebar */}
       <aside className="no-print hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 bg-[#6D0F24] text-white border-r border-[#4E0919]">
         <div className="px-5 py-5 border-b border-white/15 flex items-center gap-3">
-          <div className="w-10 h-10 rounded-md bg-white p-0.5 shrink-0 border border-[#F5C542]/60">
-            <MonarchCrest className="w-full h-full" variant="maroon" />
+          <div className="w-10 h-10 rounded-md bg-white p-0.5 shrink-0 border border-[#F5C542]/60 overflow-hidden flex items-center justify-center">
+            {settings.logoUrl ? (
+              <img
+                src={settings.logoUrl}
+                alt={academyName}
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-contain"
+              />
+            ) : (
+              <MonarchCrest className="w-full h-full" variant="maroon" />
+            )}
           </div>
           <div className="min-w-0">
             <p className="font-display font-bold text-sm tracking-wide text-white truncate">
-              {ACADEMY_INFO.name}
+              {academyName}
             </p>
-            <p className="text-[11px] text-rose-100/90 truncate">{ACADEMY_INFO.campus}</p>
+            <p className="text-[11px] text-rose-100/90 truncate">{campusName}</p>
           </div>
         </div>
 
@@ -113,7 +127,7 @@ export function SidebarLayout({
         <div className="p-4 border-t border-white/15 bg-[#520819]">
           <div className="flex items-center gap-3 mb-3">
             <img
-              src="/src/assets/images/staff_admin_avatar_1796750938581.jpg"
+              src={avatarSrc}
               alt={staffProfile?.displayName || 'Staff profile'}
               referrerPolicy="no-referrer"
               className="w-9 h-9 rounded-full object-cover border border-white/25 shrink-0"
@@ -146,11 +160,20 @@ export function SidebarLayout({
           <aside className="relative z-10 w-64 max-w-[80vw] bg-[#6D0F24] text-white flex flex-col h-full">
             <div className="px-4 py-4 border-b border-white/15 flex items-center justify-between">
               <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-8 h-8 rounded bg-white p-0.5 shrink-0">
-                  <MonarchCrest className="w-full h-full" variant="maroon" />
+                <div className="w-8 h-8 rounded bg-white p-0.5 shrink-0 overflow-hidden flex items-center justify-center">
+                  {settings.logoUrl ? (
+                    <img
+                      src={settings.logoUrl}
+                      alt={academyName}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-contain"
+                    />
+                  ) : (
+                    <MonarchCrest className="w-full h-full" variant="maroon" />
+                  )}
                 </div>
                 <span className="font-display font-bold text-sm tracking-wide truncate">
-                  {ACADEMY_INFO.name}
+                  {academyName}
                 </span>
               </div>
               <button
@@ -209,7 +232,9 @@ export function SidebarLayout({
             </button>
             <div className="min-w-0">
               <div className="flex items-center gap-2 text-xs text-slate-500">
-                <span className="hidden sm:inline truncate">Monarch Academy · Pattoki</span>
+                <span className="hidden sm:inline truncate">
+                  {academyName} · {campusName}
+                </span>
                 <span aria-hidden="true" className="hidden sm:inline">/</span>
                 <span className="font-semibold sm:font-medium text-sm sm:text-xs text-[#6D0F24] truncate">
                   {activeItem?.label ?? 'Dashboard'}

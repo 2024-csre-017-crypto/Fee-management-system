@@ -1,5 +1,6 @@
 import React from 'react';
 import { Download, Printer, X } from 'lucide-react';
+import { useAcademy } from '../context/AcademyContext';
 import type { FeeVoucher } from '../types/academy';
 import { downloadVoucherPDF } from '../utils/exports';
 import { ACADEMY_INFO, formatMonthLabel, formatPKR } from '../utils/finance';
@@ -14,6 +15,12 @@ export function VoucherPrintModal({
   voucher: FeeVoucher;
   onClose: () => void;
 }) {
+  const { settings } = useAcademy();
+  const academyName = settings.academyName || ACADEMY_INFO.name;
+  const campusName = settings.campusName || ACADEMY_INFO.campus;
+  const address = settings.address || ACADEMY_INFO.address;
+  const phones = settings.phones || ACADEMY_INFO.phones;
+
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/70 flex items-center justify-center p-4 overflow-y-auto">
       <div
@@ -35,7 +42,7 @@ export function VoucherPrintModal({
           <div className="flex items-center gap-2.5">
             <button
               type="button"
-              onClick={() => downloadVoucherPDF(voucher)}
+              onClick={() => downloadVoucherPDF(voucher, settings)}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-[#6D0F24] text-white rounded-md hover:bg-[#861630] cursor-pointer"
             >
               <Download className="w-3.5 h-3.5" />
@@ -71,20 +78,29 @@ export function VoucherPrintModal({
                 {/* Maroon Academy Header */}
                 <div className="bg-[#6D0F24] text-white px-3 py-2.5 text-center border-b-2 border-[#F5C542]">
                   <div className="flex items-center justify-center gap-2.5 mb-1">
-                    <div className="w-8 h-8 rounded bg-white p-0.5 shrink-0">
-                      <MonarchCrest className="w-full h-full" variant="maroon" />
+                    <div className="w-8 h-8 rounded bg-white p-0.5 shrink-0 overflow-hidden flex items-center justify-center">
+                      {settings.logoUrl ? (
+                        <img
+                          src={settings.logoUrl}
+                          alt={academyName}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-contain"
+                        />
+                      ) : (
+                        <MonarchCrest className="w-full h-full" variant="maroon" />
+                      )}
                     </div>
                     <div className="text-left">
                       <span className="block font-display font-bold text-sm tracking-wide leading-tight">
-                        {ACADEMY_INFO.name}
+                        {academyName}
                       </span>
                       <span className="block text-[10px] font-semibold tracking-wide text-[#FDE68A]">
-                        {ACADEMY_INFO.campus}
+                        {campusName}
                       </span>
                     </div>
                   </div>
-                  <p className="text-[10px] text-rose-100 mt-1">{ACADEMY_INFO.address}</p>
-                  <p className="text-[10px] font-mono text-white/95">Ph: {ACADEMY_INFO.phones}</p>
+                  <p className="text-[10px] text-rose-100 mt-1">{address}</p>
+                  {phones && <p className="text-[10px] font-mono text-white/95">Ph: {phones}</p>}
                 </div>
 
                 {/* Ruby Maroon Copy Banner */}

@@ -7,6 +7,7 @@ export interface StaffUser {
   role: UserRole;
   active: boolean;
   assignedClasses: string[];
+  photoUrl?: string;
   createdAt?: unknown;
   updatedAt?: unknown;
 }
@@ -138,6 +139,9 @@ export interface AcademySettings {
   academyName: string;
   campusName: string;
   address: string;
+  phones?: string;
+  programs?: string;
+  logoUrl?: string;
   currency: string;
   defaultDueDay: number;
   lateFeeFlat: number;

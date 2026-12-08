@@ -373,4 +373,16 @@ test('computeDefaulters and computeDashboardMetrics aggregate accurately', () =>
   assert.equal(metrics.totalOutstandingFees, 8000);
   assert.equal(metrics.todayCollection, 2000);
   assert.equal(metrics.currentMonthCollection, 2000);
+
+  // After student deletion, historical vouchers/payments remain accurate via denormalized voucher snapshots
+  const defaultersAfterDelete = computeDefaulters([], vouchers, payments);
+  assert.equal(defaultersAfterDelete.length, 1);
+  assert.equal(defaultersAfterDelete[0].studentName, 'Hamza Tariq');
+  assert.equal(defaultersAfterDelete[0].totalOutstandingAmount, 8000);
+
+  const metricsAfterDelete = computeDashboardMetrics([], classes, vouchers, payments, '2026-12', '2026-12-08');
+  assert.equal(metricsAfterDelete.totalActiveStudents, 0);
+  assert.equal(metricsAfterDelete.totalFeesGenerated, 10000);
+  assert.equal(metricsAfterDelete.totalFeesCollected, 2000);
 });
+

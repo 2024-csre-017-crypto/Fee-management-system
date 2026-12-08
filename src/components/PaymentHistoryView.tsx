@@ -6,7 +6,7 @@ import { downloadReceiptPDF } from '../utils/exports';
 import { formatMonthLabel, formatPKR } from '../utils/finance';
 
 export function PaymentHistoryView() {
-  const { payments, vouchers, auditLogs, correctPayment } = useAcademy();
+  const { payments, vouchers, auditLogs, settings, correctPayment } = useAcademy();
   const [tab, setTab] = useState<'payments' | 'audit'>('payments');
   const [searchQuery, setSearchQuery] = useState('');
   const [methodFilter, setMethodFilter] = useState<'all' | PaymentMethod>('all');
@@ -186,7 +186,7 @@ export function PaymentHistoryView() {
                               <button
                                 type="button"
                                 aria-label={`Download Receipt ${p.receiptNumber}`}
-                                onClick={() => downloadReceiptPDF(p, matchedVoucher)}
+                                onClick={() => downloadReceiptPDF(p, matchedVoucher, settings)}
                                 className="p-1.5 text-slate-600 hover:text-[#6D0F24] hover:bg-[#FDF4F6] rounded cursor-pointer"
                                 title="Download Receipt PDF"
                               >
