@@ -100,6 +100,35 @@ export function AIAssistantView() {
         </div>
       </div>
 
+      {role !== 'Teacher' && 'summaryMetricsPKR' in authorizedContext && authorizedContext.summaryMetricsPKR && (
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3" data-testid="ai-live-summary-cards">
+          <div className="p-3.5 rounded-lg bg-white border border-rose-100">
+            <p className="text-[11px] text-slate-500">Total Collected</p>
+            <p className="font-display text-sm font-bold text-emerald-700 tabular-nums mt-0.5">
+              PKR {authorizedContext.summaryMetricsPKR.totalFeesCollected.toLocaleString()}
+            </p>
+          </div>
+          <div className="p-3.5 rounded-lg bg-white border border-rose-100">
+            <p className="text-[11px] text-slate-500">Current Month</p>
+            <p className="font-display text-sm font-bold text-[#6D0F24] tabular-nums mt-0.5">
+              PKR {authorizedContext.summaryMetricsPKR.currentMonthCollection.toLocaleString()}
+            </p>
+          </div>
+          <div className="p-3.5 rounded-lg bg-white border border-rose-100">
+            <p className="text-[11px] text-slate-500">Outstanding Balance</p>
+            <p className="font-display text-sm font-bold text-[#9E1B32] tabular-nums mt-0.5">
+              PKR {authorizedContext.summaryMetricsPKR.totalOutstandingFees.toLocaleString()}
+            </p>
+          </div>
+          <div className="p-3.5 rounded-lg bg-white border border-rose-100">
+            <p className="text-[11px] text-slate-500">Active Defaulters</p>
+            <p className="font-display text-sm font-bold text-slate-900 tabular-nums mt-0.5">
+              {authorizedContext.summaryMetricsPKR.defaulterStudentsCount} student(s)
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* Quick Prompts */}
       <div className="flex flex-wrap gap-2">
         {SAMPLE_QUESTIONS.map((q) => (

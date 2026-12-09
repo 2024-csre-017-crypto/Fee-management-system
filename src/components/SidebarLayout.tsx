@@ -4,6 +4,7 @@ import {
   BarChart3,
   BookOpen,
   Bot,
+  CalendarDays,
   CreditCard,
   FileText,
   History,
@@ -38,6 +39,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'payment-history', label: 'Payment History', icon: History, roles: ['Administrator', 'Accountant'] },
   { id: 'defaulters', label: 'Defaulters', icon: AlertTriangle, roles: ['Administrator', 'Accountant'] },
   { id: 'reports', label: 'Reports', icon: BarChart3, roles: ['Administrator', 'Accountant'] },
+  { id: 'test-scheduler', label: 'Test Scheduler', icon: CalendarDays, roles: ['Administrator', 'Accountant', 'Teacher'] },
   { id: 'ai-assistant', label: 'AI Assistant', icon: Bot, roles: ['Administrator', 'Accountant', 'Teacher'] },
   { id: 'settings', label: 'Settings', icon: Settings, roles: ['Administrator'] },
 ];

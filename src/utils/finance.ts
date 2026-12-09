@@ -26,11 +26,74 @@ export function formatPKR(amount: number): string {
   })}`;
 }
 
+export const CAMPUS_SECTIONS = [
+  { code: 'A', label: 'Section A (Girls)', shortLabel: 'Sec A · Girls', group: 'Girls' },
+  { code: 'B', label: 'Section B (Boys)', shortLabel: 'Sec B · Boys', group: 'Boys' },
+] as const;
+
+export function formatSectionLabel(section: string, compact = false): string {
+  const s = (section || '').trim();
+  const upper = s.toUpperCase();
+  if (upper === 'A' || upper === 'SECTION A' || upper === 'GIRLS') {
+    return compact ? 'Sec A (Girls)' : 'Section A (Girls)';
+  }
+  if (upper === 'B' || upper === 'SECTION B' || upper === 'BOYS') {
+    return compact ? 'Sec B (Boys)' : 'Section B (Boys)';
+  }
+  return s ? `Section ${s}` : 'Unassigned';
+}
+
+export function normalizeSectionCode(section: string): string {
+  const upper = (section || '').trim().toUpperCase();
+  if (upper === 'A' || upper === 'GIRLS' || upper === 'SECTION A' || upper.startsWith('SECTION A')) {
+    return 'A';
+  }
+  if (upper === 'B' || upper === 'BOYS' || upper === 'SECTION B' || upper.startsWith('SECTION B')) {
+    return 'B';
+  }
+  return (section || 'A').trim();
+}
+
+export function toStaffInviteId(email: string): string {
+  return email.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '_').slice(0, 128);
+}
+
 export function formatMonthLabel(feeMonth: string): string {
   if (!/^\d{4}-\d{2}$/.test(feeMonth)) return feeMonth;
   const [year, month] = feeMonth.split('-').map(Number);
   const date = new Date(year, month - 1, 1);
   return date.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+}
+
+export interface MonthGroup<T> {
+  month: string;
+  label: string;
+  items: T[];
+}
+
+export function groupRecordsByMonth<T>(
+  items: T[],
+  getMonth: (item: T) => string
+): MonthGroup<T>[] {
+  const map = new Map<string, T[]>();
+  for (const item of items) {
+    const raw = (getMonth(item) || '').slice(0, 7);
+    const monthKey = /^\d{4}-\d{2}$/.test(raw) ? raw : 'Other';
+    const arr = map.get(monthKey) ?? [];
+    arr.push(item);
+    map.set(monthKey, arr);
+  }
+  return Array.from(map.entries())
+    .sort(([a], [b]) => {
+      if (a === 'Other') return 1;
+      if (b === 'Other') return -1;
+      return b.localeCompare(a);
+    })
+    .map(([month, groupedItems]) => ({
+      month,
+      label: month === 'Other' ? 'Other Dates' : formatMonthLabel(month),
+      items: groupedItems,
+    }));
 }
 
 export interface FeeBreakdownInput {
@@ -268,6 +331,37 @@ export function computePaymentCorrection(params: {
     newVoucherAmountPaid: totalPaid,
     newVoucherRemaining: remaining,
     newVoucherStatus: status,
+  };
+}
+
+export function computeVoucherAfterPaymentDelete(params: {
+  voucher: FeeVoucher;
+  remainingPaymentsForVoucher: FeePayment[];
+}): {
+  newVoucherAmountPaid: number;
+  newVoucherRemaining: number;
+  newVoucherStatus: VoucherStatus;
+} {
+  const remainingSum = roundMoney(
+    params.remainingPaymentsForVoucher.reduce((sum, p) => sum + p.amount, 0)
+  );
+  const math = calculateVoucherTotals({
+    monthlyFee: params.voucher.monthlyFee,
+    admissionFee: params.voucher.admissionFee,
+    registrationFee: params.voucher.registrationFee,
+    examFee: params.voucher.examFee,
+    computerFee: params.voucher.computerFee,
+    miscCharges: params.voucher.miscCharges,
+    previousArrears: params.voucher.previousArrears,
+    fine: params.voucher.fine,
+    discount: params.voucher.discount,
+    amountPaid: remainingSum,
+  });
+
+  return {
+    newVoucherAmountPaid: math.amountPaid,
+    newVoucherRemaining: math.remainingBalance,
+    newVoucherStatus: math.status,
   };
 }
 

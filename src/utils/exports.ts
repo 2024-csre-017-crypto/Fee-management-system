@@ -2,7 +2,7 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import * as XLSX from 'xlsx';
 import type { AcademySettings, FeePayment, FeeVoucher } from '../types/academy';
-import { ACADEMY_INFO, formatMonthLabel, formatPKR } from './finance';
+import { ACADEMY_INFO, formatMonthLabel, formatPKR, formatSectionLabel } from './finance';
 
 const MAROON_DARK: [number, number, number] = [109, 15, 36]; // #6D0F24
 const MAROON_RUBY: [number, number, number] = [158, 27, 50]; // #9E1B32
@@ -52,17 +52,20 @@ export function downloadVoucherPDF(voucher: FeeVoucher, settings?: AcademySettin
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
   const copies = ['1. STUDENT COPY', '2. OFFICE COPY', '3. BANK / PAYMENT COPY'];
   const pageWidth = doc.internal.pageSize.getWidth(); // 297mm
-  const colWidth = (pageWidth - 20) / 3; // ~92.3mm each
-  const startY = 10;
+  const marginX = 6;
+  const gap = 3;
+  const colWidth = (pageWidth - marginX * 2 - gap * 2) / 3; // 93mm each
+  const startY = 8;
+  const boxHeight = 194; // fits safely inside 210mm A4 height
 
   copies.forEach((copyTitle, idx) => {
-    const x = 7 + idx * (colWidth + 3);
+    const x = marginX + idx * (colWidth + gap);
     let y = startY;
 
-    // Outer Maroon Double-Border Frame on crisp white
+    // Outer Maroon Border Frame on crisp white
     doc.setDrawColor(...MAROON_DARK);
     doc.setLineWidth(0.5);
-    doc.rect(x, y, colWidth, 188);
+    doc.rect(x, y, colWidth, boxHeight);
 
     // Header Deep Maroon band
     doc.setFillColor(...MAROON_DARK);
@@ -111,14 +114,14 @@ export function downloadVoucherPDF(voucher: FeeVoucher, settings?: AcademySettin
       ['Student Name:', voucher.studentName],
       ['Father Name:', voucher.fatherName],
       ['Roll / Adm No:', `${voucher.rollNumber} / ${voucher.admissionNumber}`],
-      ['Class / Sec:', `${voucher.className} (${voucher.section})`],
+      ['Class / Sec:', `${voucher.className} · ${formatSectionLabel(voucher.section, true)}`],
     ];
 
     metaRows.forEach(([label, val]) => {
       doc.setFont('helvetica', 'bold');
       doc.text(label, x + 3, y);
       doc.setFont('helvetica', 'normal');
-      doc.text(String(val).slice(0, 30), x + 29, y);
+      doc.text(String(val).slice(0, 32), x + 28, y);
       y += 5.1;
     });
 
@@ -180,7 +183,7 @@ export function downloadVoucherPDF(voucher: FeeVoucher, settings?: AcademySettin
     doc.text('Note: Pay before due date to avoid late fine.', x + 3, y + 4.5);
 
     // Signature lines at bottom
-    const sigY = 186;
+    const sigY = startY + boxHeight - 10;
     doc.setDrawColor(160, 140, 145);
     doc.line(x + 4, sigY, x + 36, sigY);
     doc.line(x + colWidth - 36, sigY, x + colWidth - 4, sigY);
@@ -190,7 +193,7 @@ export function downloadVoucherPDF(voucher: FeeVoucher, settings?: AcademySettin
     if (idx < 2) {
       doc.setDrawColor(180, 155, 160);
       doc.setLineDashPattern([2, 2], 0);
-      doc.line(x + colWidth + 1.5, 10, x + colWidth + 1.5, 198);
+      doc.line(x + colWidth + gap / 2, startY, x + colWidth + gap / 2, startY + boxHeight);
       doc.setLineDashPattern([], 0);
     }
   });

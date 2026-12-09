@@ -17,6 +17,21 @@
       },
       "required": ["uid", "email", "displayName", "role", "active", "assignedClasses", "createdAt", "updatedAt"]
     },
+    "StaffInvite": {
+      "title": "StaffInvite",
+      "description": "Pre-authorized staff/admin role assignment keyed by normalized lowercase email.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "role": { "type": "string", "enum": ["Administrator", "Accountant", "Teacher"] },
+        "assignedClasses": { "type": "array" },
+        "invitedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "email", "role", "assignedClasses", "invitedBy", "createdAt", "updatedAt"]
+    },
     "AcademyClass": {
       "title": "AcademyClass",
       "description": "Academic class and monthly fee structure configuration.",
@@ -229,11 +244,15 @@
     },
     "/payments/{paymentId}": {
       "schema": { "$ref": "#/entities/FeePayment" },
-      "description": "Fee payment receipts (never silently deleted; corrections logged in payment_audit_logs)."
+      "description": "Fee payment receipts (corrections logged in payment_audit_logs; deletions update voucher balance atomically)."
     },
     "/payment_audit_logs/{logId}": {
       "schema": { "$ref": "#/entities/PaymentAuditLog" },
-      "description": "Append-only audit trail for payment corrections."
+      "description": "Audit trail for payment corrections."
+    },
+    "/staff_invites/{inviteId}": {
+      "schema": { "$ref": "#/entities/StaffInvite" },
+      "description": "Pre-authorized admin/staff email role invites."
     },
     "/settings/{settingId}": {
       "schema": { "$ref": "#/entities/AcademySettings" },

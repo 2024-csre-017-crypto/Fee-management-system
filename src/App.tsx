@@ -11,6 +11,7 @@ import { FeeCollectionView } from './components/FeeCollectionView';
 import { PaymentHistoryView } from './components/PaymentHistoryView';
 import { DefaultersView } from './components/DefaultersView';
 import { ReportsView } from './components/ReportsView';
+import { TestSchedulerView } from './components/TestSchedulerView';
 import { AIAssistantView } from './components/AIAssistantView';
 import { SettingsView } from './components/SettingsView';
 import type { NavTab } from './types/academy';
@@ -35,7 +36,10 @@ function AcademyAppShell() {
 
   // Enforce route/role gating in UI as well as Firestore rules
   const renderView = () => {
-    if (role === 'Teacher' && !['dashboard', 'students', 'ai-assistant'].includes(activeTab)) {
+    if (
+      role === 'Teacher' &&
+      !['dashboard', 'students', 'test-scheduler', 'ai-assistant'].includes(activeTab)
+    ) {
       return <DashboardView onNavigate={setActiveTab} />;
     }
     if (role === 'Accountant' && ['classes', 'settings'].includes(activeTab)) {
@@ -61,6 +65,8 @@ function AcademyAppShell() {
         return <DefaultersView onGoToCollection={() => setActiveTab('fee-collection')} />;
       case 'reports':
         return <ReportsView />;
+      case 'test-scheduler':
+        return <TestSchedulerView />;
       case 'ai-assistant':
         return <AIAssistantView />;
       case 'settings':

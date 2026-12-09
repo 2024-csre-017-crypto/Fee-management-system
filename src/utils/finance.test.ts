@@ -6,6 +6,10 @@ import {
   computeDashboardMetrics,
   computeDefaulters,
   computePaymentCorrection,
+  computeVoucherAfterPaymentDelete,
+  formatSectionLabel,
+  groupRecordsByMonth,
+  toStaffInviteId,
   validatePaymentInput,
   validateStudentInput,
 } from './finance';
@@ -385,4 +389,107 @@ test('computeDefaulters and computeDashboardMetrics aggregate accurately', () =>
   assert.equal(metricsAfterDelete.totalFeesGenerated, 10000);
   assert.equal(metricsAfterDelete.totalFeesCollected, 2000);
 });
+
+test('computeVoucherAfterPaymentDelete restores remaining voucher balance accurately', () => {
+  const voucher: FeeVoucher = {
+    id: 'stu_1_2026-12',
+    voucherNumber: 'MA-202612-0001',
+    studentId: 'stu_1',
+    studentName: 'Ayesha Siddiqui',
+    fatherName: 'Muhammad Imran',
+    rollNumber: '101',
+    admissionNumber: 'ADM-1',
+    classId: 'cls_9',
+    className: 'Class 9',
+    section: 'A',
+    contactNumber: '0300-1111111',
+    feeMonth: '2026-12',
+    issueDate: '2026-12-01',
+    dueDate: '2026-12-10',
+    monthlyFee: 5000,
+    admissionFee: 0,
+    registrationFee: 0,
+    examFee: 0,
+    computerFee: 0,
+    miscCharges: 0,
+    otherCharges: 0,
+    previousArrears: 0,
+    fine: 0,
+    discount: 0,
+    totalPayable: 5000,
+    amountPaid: 5000,
+    remainingBalance: 0,
+    status: 'Paid',
+    notes: '',
+    isSampleData: false,
+    createdBy: 'admin',
+  };
+
+  const partialRemain = computeVoucherAfterPaymentDelete({
+    voucher,
+    remainingPaymentsForVoucher: [
+      {
+        id: 'pay_keep',
+        receiptNumber: 'RCP-20261202-0001',
+        voucherId: 'stu_1_2026-12',
+        voucherNumber: 'MA-202612-0001',
+        studentId: 'stu_1',
+        studentName: 'Ayesha Siddiqui',
+        fatherName: 'Muhammad Imran',
+        rollNumber: '101',
+        classId: 'cls_9',
+        className: 'Class 9',
+        feeMonth: '2026-12',
+        amount: 2000,
+        method: 'Cash',
+        referenceNumber: '',
+        paymentDate: '2026-12-02',
+        status: 'Completed',
+        remarks: '',
+        recordedBy: 'admin',
+        recordedByName: 'Admin',
+        isSampleData: false,
+      },
+    ],
+  });
+
+  assert.equal(partialRemain.newVoucherAmountPaid, 2000);
+  assert.equal(partialRemain.newVoucherRemaining, 3000);
+  assert.equal(partialRemain.newVoucherStatus, 'Partial');
+
+  const fullyRemoved = computeVoucherAfterPaymentDelete({
+    voucher,
+    remainingPaymentsForVoucher: [],
+  });
+
+  assert.equal(fullyRemoved.newVoucherAmountPaid, 0);
+  assert.equal(fullyRemoved.newVoucherRemaining, 5000);
+  assert.equal(fullyRemoved.newVoucherStatus, 'Unpaid');
+});
+
+test('groupRecordsByMonth and section helpers format month-wise and girls/boys sections cleanly', () => {
+  assert.equal(formatSectionLabel('A'), 'Section A (Girls)');
+  assert.equal(formatSectionLabel('B'), 'Section B (Boys)');
+  assert.equal(toStaffInviteId('Admin.User@Gmail.com'), 'admin_user_gmail_com');
+
+  const grouped = groupRecordsByMonth(
+    [
+      { id: '1', m: '2026-10' },
+      { id: '2', m: '2026-12' },
+      { id: '3', m: '2026-11' },
+      { id: '4', m: '2026-12' },
+    ],
+    (x) => x.m
+  );
+
+  assert.deepEqual(
+    grouped.map((g) => [g.month, g.items.length]),
+    [
+      ['2026-12', 2],
+      ['2026-11', 1],
+      ['2026-10', 1],
+    ]
+  );
+});
+
 

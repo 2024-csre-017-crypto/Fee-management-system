@@ -12,6 +12,16 @@ export interface StaffUser {
   updatedAt?: unknown;
 }
 
+export interface StaffInvite {
+  id: string;
+  email: string;
+  role: UserRole;
+  assignedClasses: string[];
+  invitedBy: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
 export interface AcademyClass {
   id: string;
   name: string;
@@ -160,5 +170,6 @@ export type NavTab =
   | 'payment-history'
   | 'defaulters'
   | 'reports'
+  | 'test-scheduler'
   | 'ai-assistant'
   | 'settings';

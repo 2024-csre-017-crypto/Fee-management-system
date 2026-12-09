@@ -2,7 +2,13 @@ import React, { useMemo, useState } from 'react';
 import { Download, FileSpreadsheet } from 'lucide-react';
 import { useAcademy } from '../context/AcademyContext';
 import { exportReportExcel, exportReportPDF } from '../utils/exports';
-import { computeDashboardMetrics, computeDefaulters, formatMonthLabel, formatPKR } from '../utils/finance';
+import {
+  computeDashboardMetrics,
+  computeDefaulters,
+  formatMonthLabel,
+  formatPKR,
+  formatSectionLabel,
+} from '../utils/finance';
 
 type ReportType =
   | 'daily'
@@ -65,7 +71,9 @@ export function ReportsView() {
         };
       }
       case 'monthly': {
-        const list = payments.filter((p) => p.paymentDate.startsWith(selectedMonth));
+        const list = payments.filter(
+          (p) => p.feeMonth === selectedMonth || p.paymentDate.startsWith(selectedMonth)
+        );
         const total = list.reduce((s, p) => s + p.amount, 0);
         return {
           title: `Monthly Collection Report (${formatMonthLabel(selectedMonth)})`,
@@ -91,7 +99,7 @@ export function ReportsView() {
           cur.outstanding += v.remainingBalance;
           monthMap.set(v.feeMonth, cur);
         }
-        const entries = Array.from(monthMap.entries()).sort(([a], [b]) => a.localeCompare(b));
+        const entries = Array.from(monthMap.entries()).sort(([a], [b]) => b.localeCompare(a));
         const totalCol = entries.reduce((s, [, v]) => s + v.collected, 0);
         return {
           title: `Annual Collection Report (${selectedYear})`,
@@ -128,12 +136,16 @@ export function ReportsView() {
       }
       case 'student-ledger': {
         const st = students.find((s) => s.id === resolvedStudentId) ?? students[0];
-        const stVouchers = st ? vouchers.filter((v) => v.studentId === st.id) : [];
+        const stVouchers = st
+          ? vouchers
+              .filter((v) => v.studentId === st.id)
+              .sort((a, b) => b.feeMonth.localeCompare(a.feeMonth))
+          : [];
         const totalOut = stVouchers.reduce((s, v) => s + v.remainingBalance, 0);
         return {
           title: `Student-wise Fee Ledger${st ? ` · ${st.studentName}` : ''}`,
           subtitle: st
-            ? `${st.className} (${st.section}) · Roll ${st.rollNumber} · Outstanding: ${formatPKR(totalOut)}`
+            ? `${st.className} (${formatSectionLabel(st.section, true)}) · Roll ${st.rollNumber} · Outstanding: ${formatPKR(totalOut)}`
             : 'No student selected',
           columns: ['Voucher No', 'Fee Month', 'Monthly', 'Other + Arrears + Fine', 'Discount', 'Payable', 'Paid', 'Balance', 'Status'],
           rows: stVouchers.map((v) => [
@@ -150,17 +162,19 @@ export function ReportsView() {
         };
       }
       case 'outstanding': {
-        const list = vouchers.filter((v) => v.remainingBalance > 0);
+        const list = vouchers
+          .filter((v) => v.remainingBalance > 0)
+          .sort((a, b) => b.feeMonth.localeCompare(a.feeMonth) || a.studentName.localeCompare(b.studentName));
         const total = list.reduce((s, v) => s + v.remainingBalance, 0);
         return {
-          title: 'Outstanding Fee Report',
+          title: 'Outstanding Fee Report (Month-Wise)',
           subtitle: `Pending Vouchers: ${list.length} · Total Outstanding: ${formatPKR(total)}`,
-          columns: ['Voucher No', 'Student', 'Class', 'Month', 'Payable (PKR)', 'Paid (PKR)', 'Balance (PKR)'],
+          columns: ['Fee Month', 'Voucher No', 'Student', 'Class & Section', 'Payable (PKR)', 'Paid (PKR)', 'Balance (PKR)'],
           rows: list.map((v) => [
+            formatMonthLabel(v.feeMonth),
             v.voucherNumber,
             v.studentName,
-            v.className,
-            formatMonthLabel(v.feeMonth),
+            `${v.className} (${formatSectionLabel(v.section, true)})`,
             v.totalPayable,
             v.amountPaid,
             v.remainingBalance,
@@ -173,11 +187,11 @@ export function ReportsView() {
         return {
           title: 'Defaulter Report',
           subtitle: `Defaulter Students: ${defs.length} · Total Overdue: ${formatPKR(total)}`,
-          columns: ['Student Name', 'Father Name', 'Class', 'Contact', 'Unpaid Months', 'Total Outstanding (PKR)'],
+          columns: ['Student Name', 'Father Name', 'Class & Section', 'Contact', 'Unpaid Months', 'Total Outstanding (PKR)'],
           rows: defs.map((d) => [
             d.studentName,
             d.fatherName,
-            `${d.className} (${d.section})`,
+            `${d.className} (${formatSectionLabel(d.section, true)})`,
             d.contactNumber,
             d.unpaidMonths.map(formatMonthLabel).join(', '),
             d.totalOutstandingAmount,
@@ -185,17 +199,19 @@ export function ReportsView() {
         };
       }
       case 'discounts': {
-        const list = vouchers.filter((v) => v.discount > 0);
+        const list = vouchers
+          .filter((v) => v.discount > 0)
+          .sort((a, b) => b.feeMonth.localeCompare(a.feeMonth));
         const total = list.reduce((s, v) => s + v.discount, 0);
         return {
-          title: 'Discount / Scholarship Report',
+          title: 'Discount / Scholarship Report (Month-Wise)',
           subtitle: `Discounted Vouchers: ${list.length} · Total Discount Granted: ${formatPKR(total)}`,
-          columns: ['Voucher No', 'Student', 'Class', 'Month', 'Gross Fee (PKR)', 'Discount (PKR)', 'Net Payable (PKR)'],
+          columns: ['Fee Month', 'Voucher No', 'Student', 'Class & Section', 'Gross Fee (PKR)', 'Discount (PKR)', 'Net Payable (PKR)'],
           rows: list.map((v) => [
+            formatMonthLabel(v.feeMonth),
             v.voucherNumber,
             v.studentName,
-            v.className,
-            formatMonthLabel(v.feeMonth),
+            `${v.className} (${formatSectionLabel(v.section, true)})`,
             v.totalPayable + v.discount,
             v.discount,
             v.totalPayable,
@@ -203,17 +219,20 @@ export function ReportsView() {
         };
       }
       case 'payment-history': {
-        const total = payments.reduce((s, p) => s + p.amount, 0);
+        const sorted = [...payments].sort(
+          (a, b) => b.feeMonth.localeCompare(a.feeMonth) || b.paymentDate.localeCompare(a.paymentDate)
+        );
+        const total = sorted.reduce((s, p) => s + p.amount, 0);
         return {
-          title: 'Complete Payment History Report',
-          subtitle: `Total Receipts: ${payments.length} · Total Collected: ${formatPKR(total)}`,
-          columns: ['Receipt No', 'Date', 'Student', 'Class', 'Month', 'Method', 'Status', 'Amount (PKR)'],
-          rows: payments.map((p) => [
+          title: 'Complete Payment History Report (Month-Wise)',
+          subtitle: `Total Receipts: ${sorted.length} · Total Collected: ${formatPKR(total)}`,
+          columns: ['Fee Month', 'Receipt No', 'Date', 'Student', 'Class', 'Method', 'Status', 'Amount (PKR)'],
+          rows: sorted.map((p) => [
+            formatMonthLabel(p.feeMonth),
             p.receiptNumber,
             p.paymentDate,
             p.studentName,
             p.className,
-            formatMonthLabel(p.feeMonth),
             p.method,
             p.status,
             p.amount,
@@ -221,7 +240,7 @@ export function ReportsView() {
         };
       }
     }
-  }, [classes, payments, reportType, selectedDate, selectedMonth, selectedStudentId, selectedYear, students, vouchers]);
+  }, [classes, payments, reportType, resolvedStudentId, selectedDate, selectedMonth, selectedYear, students, vouchers]);
 
   return (
     <div className="space-y-6">

@@ -22,12 +22,18 @@ import type {
   FeeVoucher,
   PaymentAuditLog,
   PaymentMethod,
+  StaffInvite,
   StaffUser,
   Student,
   UserRole,
 } from '../types/academy';
 import { createTestingSampleDataset, DEFAULT_ACADEMY_SETTINGS } from '../utils/sampleSeed';
-import { calculateVoucherTotals, computePaymentCorrection } from '../utils/finance';
+import {
+  calculateVoucherTotals,
+  computePaymentCorrection,
+  computeVoucherAfterPaymentDelete,
+  toStaffInviteId,
+} from '../utils/finance';
 
 export const BOOTSTRAP_ADMIN_EMAIL = '2024-csre-017@uvas.edu.pk';
 
@@ -68,7 +74,23 @@ export async function ensureStaffUserProfile(params: {
   }
 
   const isBootstrap = params.email.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL;
-  const role: UserRole = isBootstrap ? 'Administrator' : 'Teacher';
+  let invitedRole: UserRole | null = null;
+  let invitedClasses: string[] = [];
+
+  if (!isBootstrap && params.email.trim()) {
+    try {
+      const inviteSnap = await getDoc(doc(db, 'staff_invites', toStaffInviteId(params.email)));
+      if (inviteSnap.exists()) {
+        const inv = inviteSnap.data() as StaffInvite;
+        invitedRole = inv.role;
+        invitedClasses = Array.isArray(inv.assignedClasses) ? inv.assignedClasses : [];
+      }
+    } catch {
+      // Fall back to default Teacher role if invite lookup fails
+    }
+  }
+
+  const role: UserRole = isBootstrap ? 'Administrator' : (invitedRole ?? 'Teacher');
   const safeDisplayName =
     (params.displayName || params.email.split('@')[0] || 'Staff Member').trim().slice(0, 100) ||
     'Staff Member';
@@ -79,7 +101,7 @@ export async function ensureStaffUserProfile(params: {
     displayName: safeDisplayName,
     role,
     active: true,
-    assignedClasses: [],
+    assignedClasses: role === 'Teacher' ? invitedClasses : [],
     photoUrl: safePhotoUrl,
   };
   try {
@@ -117,6 +139,54 @@ export async function updateStaffUserRole(
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, `users/${uid}`);
+  }
+}
+
+export async function deleteStaffUserAccount(uid: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'users', uid));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `users/${uid}`);
+  }
+}
+
+export async function fetchStaffInvites(): Promise<StaffInvite[]> {
+  try {
+    const q = query(collection(db, 'staff_invites'), limit(100));
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => d.data() as StaffInvite);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'staff_invites');
+  }
+}
+
+export async function saveStaffInvite(invite: StaffInvite, isNew: boolean): Promise<void> {
+  const path = `staff_invites/${invite.id}`;
+  try {
+    if (isNew) {
+      await setDoc(doc(db, 'staff_invites', invite.id), {
+        ...invite,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await updateDoc(doc(db, 'staff_invites', invite.id), {
+        role: invite.role,
+        assignedClasses: invite.assignedClasses,
+        invitedBy: invite.invitedBy,
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (err) {
+    handleFirestoreError(err, isNew ? OperationType.CREATE : OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteStaffInvite(inviteId: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'staff_invites', inviteId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `staff_invites/${inviteId}`);
   }
 }
 
@@ -404,6 +474,14 @@ export async function updateVoucherAdjustments(
   }
 }
 
+export async function deleteVoucherRecord(voucherId: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'vouchers', voucherId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `vouchers/${voucherId}`);
+  }
+}
+
 export async function fetchPayments(): Promise<FeePayment[]> {
   try {
     const q = query(collection(db, 'payments'), limit(1000));
@@ -552,6 +630,50 @@ export async function correctPaymentWithAudit(params: {
     };
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `payments/${params.payment.id}`);
+  }
+}
+
+export async function deletePaymentAndRecalcVoucher(params: {
+  payment: FeePayment;
+  voucher?: FeeVoucher;
+  remainingPaymentsForVoucher: FeePayment[];
+}): Promise<FeeVoucher | null> {
+  const batch = writeBatch(db);
+  batch.delete(doc(db, 'payments', params.payment.id));
+
+  let updatedVoucher: FeeVoucher | null = null;
+  if (params.voucher) {
+    const calc = computeVoucherAfterPaymentDelete({
+      voucher: params.voucher,
+      remainingPaymentsForVoucher: params.remainingPaymentsForVoucher,
+    });
+    updatedVoucher = {
+      ...params.voucher,
+      amountPaid: calc.newVoucherAmountPaid,
+      remainingBalance: calc.newVoucherRemaining,
+      status: calc.newVoucherStatus,
+    };
+    batch.update(doc(db, 'vouchers', params.voucher.id), {
+      amountPaid: updatedVoucher.amountPaid,
+      remainingBalance: updatedVoucher.remainingBalance,
+      status: updatedVoucher.status,
+      updatedAt: serverTimestamp(),
+    });
+  }
+
+  try {
+    await batch.commit();
+    return updatedVoucher;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `payments/${params.payment.id}`);
+  }
+}
+
+export async function deleteAuditLogRecord(logId: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'payment_audit_logs', logId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `payment_audit_logs/${logId}`);
   }
 }
 

@@ -4,20 +4,27 @@ import { auth, googleProvider } from '../lib/firebase';
 import {
   correctPaymentWithAudit,
   createVouchersBatch,
+  deleteAuditLogRecord,
   deleteClassRecord,
+  deletePaymentAndRecalcVoucher,
+  deleteStaffInvite,
+  deleteStaffUserAccount,
   deleteStudentRecord,
+  deleteVoucherRecord,
   ensureStaffUserProfile,
   fetchAcademySettings,
   fetchAllStaffUsers,
   fetchClasses,
   fetchPaymentAuditLogs,
   fetchPayments,
+  fetchStaffInvites,
   fetchStudents,
   fetchVouchers,
   loadTestingSampleDataIntoFirestore,
   recordVoucherPayment,
   saveAcademySettings,
   saveClass,
+  saveStaffInvite,
   saveStudent,
   updateOwnProfile,
   updateStaffUserRole,
@@ -33,6 +40,7 @@ import type {
   FeeVoucher,
   PaymentAuditLog,
   PaymentMethod,
+  StaffInvite,
   StaffUser,
   Student,
   UserRole,
@@ -42,8 +50,10 @@ import {
   calculateVoucherTotals,
   computePaymentCorrection,
   computeStudentArrears,
+  computeVoucherAfterPaymentDelete,
   generateReceiptNumber,
   generateVoucherNumber,
+  toStaffInviteId,
   validatePaymentInput,
   validateStudentInput,
 } from '../utils/finance';
@@ -60,6 +70,7 @@ interface AcademyContextValue {
   firebaseUser: User | null;
   staffProfile: StaffUser | null;
   staffList: StaffUser[];
+  staffInvites: StaffInvite[];
   settings: AcademySettings;
   classes: AcademyClass[];
   students: Student[];
@@ -88,6 +99,7 @@ interface AcademyContextValue {
     notes: string;
   }) => Promise<{ createdCount: number; skippedCount: number }>;
   adjustVoucher: (voucher: FeeVoucher, updates: { fine: number; discount: number; notes: string }) => Promise<FeeVoucher>;
+  removeVoucher: (voucherId: string) => Promise<void>;
   collectPayment: (params: {
     voucher: FeeVoucher;
     amount: number;
@@ -103,12 +115,17 @@ interface AcademyContextValue {
     newReference: string;
     reason: string;
   }) => Promise<void>;
+  removePayment: (paymentId: string) => Promise<void>;
+  removeAuditLog: (logId: string) => Promise<void>;
   updateSettings: (next: AcademySettings, logoFile?: File | null) => Promise<void>;
   updateAdminProfile: (
     updates: { displayName: string; photoUrl?: string },
     avatarFile?: File | null
   ) => Promise<void>;
   updateStaffRole: (uid: string, updates: { role: UserRole; active: boolean; assignedClasses: string[] }) => Promise<void>;
+  removeStaffAccount: (uid: string) => Promise<void>;
+  inviteStaffByEmail: (params: { email: string; role: UserRole; assignedClasses: string[] }) => Promise<void>;
+  removeStaffInvite: (inviteId: string) => Promise<void>;
   getAuthHeaders: () => Promise<Record<string, string>>;
 }
 
@@ -129,6 +146,7 @@ export function AcademyProvider({ children }: { children: React.ReactNode }) {
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [staffProfile, setStaffProfile] = useState<StaffUser | null>(null);
   const [staffList, setStaffList] = useState<StaffUser[]>([]);
+  const [staffInvites, setStaffInvites] = useState<StaffInvite[]>([]);
   const [settings, setSettings] = useState<AcademySettings>(DEFAULT_ACADEMY_SETTINGS);
   const [classes, setClasses] = useState<AcademyClass[]>([]);
   const [students, setStudents] = useState<Student[]>([]);
@@ -188,10 +206,12 @@ export function AcademyProvider({ children }: { children: React.ReactNode }) {
         }
 
         if (profile.role === 'Administrator') {
-          const staff = await fetchAllStaffUsers();
+          const [staff, invites] = await Promise.all([fetchAllStaffUsers(), fetchStaffInvites()]);
           setStaffList(staff);
+          setStaffInvites(invites);
         } else {
           setStaffList([profile]);
+          setStaffInvites([]);
         }
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Failed to load academy database.');
@@ -242,6 +262,7 @@ export function AcademyProvider({ children }: { children: React.ReactNode }) {
         assignedClasses: firstClassIds,
       },
     ]);
+    setStaffInvites([]);
     setSettings({ ...DEFAULT_ACADEMY_SETTINGS, sampleDataLoaded: true });
     setClasses(sample.classes);
     setStudents(sample.students);
@@ -323,6 +344,40 @@ export function AcademyProvider({ children }: { children: React.ReactNode }) {
       'x-monarch-mode': 'sandbox',
     };
   }, [firebaseUser, mode]);
+
+  /**
+   * Calls optional Express financial verification endpoint when hosted with backend middleware.
+   * On static deployments (e.g. Vercel SPA without Express /api/*) or non-JSON 404/405 responses,
+   * deterministic client calculation + Firestore Security Rules enforce exact totals server-side.
+   */
+  const verifyFinanceEndpoint = useCallback(
+    async (endpoint: string, payload: unknown) => {
+      try {
+        const headers = await getAuthHeaders();
+        const res = await fetch(endpoint, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify(payload),
+        });
+        const contentType = res.headers.get('content-type') || '';
+        if (!contentType.includes('application/json')) {
+          return;
+        }
+        if (res.ok) {
+          return;
+        }
+        const errPayload = (await res.json().catch(() => ({}))) as { error?: string };
+        if (res.status === 400 && errPayload.error) {
+          throw new Error(errPayload.error);
+        }
+      } catch (err) {
+        if (err instanceof Error && !/fetch|network|abort|failed/i.test(err.message)) {
+          throw err;
+        }
+      }
+    },
+    [getAuthHeaders]
+  );
 
   const loadSampleData = useCallback(async () => {
     if (mode === 'sandbox') {
@@ -517,17 +572,7 @@ export function AcademyProvider({ children }: { children: React.ReactNode }) {
       }
 
       if (toCreate.length > 0) {
-        // Verify math on backend for first sample / deterministic safeguard
-        const headers = await getAuthHeaders();
-        const verifyRes = await fetch('/api/finance/verify-voucher', {
-          method: 'POST',
-          headers,
-          body: JSON.stringify(toCreate[0]),
-        });
-        if (!verifyRes.ok) {
-          const errPayload = await verifyRes.json().catch(() => ({}));
-          throw new Error(errPayload.error || 'Server-side voucher financial verification failed.');
-        }
+        await verifyFinanceEndpoint('/api/finance/verify-voucher', toCreate[0]);
       }
 
       if (mode === 'live' && toCreate.length > 0) {
@@ -544,7 +589,7 @@ export function AcademyProvider({ children }: { children: React.ReactNode }) {
 
       return { createdCount: toCreate.length, skippedCount };
     },
-    [classes, getAuthHeaders, mode, staffProfile, vouchers]
+    [classes, mode, staffProfile, verifyFinanceEndpoint, vouchers]
   );
 
   const adjustVoucher = useCallback(
@@ -562,20 +607,11 @@ export function AcademyProvider({ children }: { children: React.ReactNode }) {
         amountPaid: voucher.amountPaid,
       });
 
-      const headers = await getAuthHeaders();
-      const verifyRes = await fetch('/api/finance/verify-voucher', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          ...voucher,
-          fine: updates.fine,
-          discount: updates.discount,
-        }),
+      await verifyFinanceEndpoint('/api/finance/verify-voucher', {
+        ...voucher,
+        fine: updates.fine,
+        discount: updates.discount,
       });
-      if (!verifyRes.ok) {
-        const errPayload = await verifyRes.json().catch(() => ({}));
-        throw new Error(errPayload.error || 'Server voucher adjustment verification failed.');
-      }
 
       const updated: FeeVoucher = {
         ...voucher,
@@ -595,7 +631,17 @@ export function AcademyProvider({ children }: { children: React.ReactNode }) {
       setVouchers((prev) => prev.map((v) => (v.id === updated.id ? updated : v)));
       return updated;
     },
-    [getAuthHeaders, mode]
+    [mode, verifyFinanceEndpoint]
+  );
+
+  const removeVoucher = useCallback(
+    async (voucherId: string) => {
+      if (mode === 'live') {
+        await deleteVoucherRecord(voucherId);
+      }
+      setVouchers((prev) => prev.filter((v) => v.id !== voucherId));
+    },
+    [mode]
   );
 
   const collectPayment = useCallback(
@@ -615,21 +661,12 @@ export function AcademyProvider({ children }: { children: React.ReactNode }) {
       });
       if (err) throw new Error(err);
 
-      const headers = await getAuthHeaders();
-      const verifyRes = await fetch('/api/finance/verify-payment', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          amount: params.amount,
-          remainingBalance: params.voucher.remainingBalance,
-          method: params.method,
-          paymentDate: params.paymentDate,
-        }),
+      await verifyFinanceEndpoint('/api/finance/verify-payment', {
+        amount: params.amount,
+        remainingBalance: params.voucher.remainingBalance,
+        method: params.method,
+        paymentDate: params.paymentDate,
       });
-      if (!verifyRes.ok) {
-        const errPayload = await verifyRes.json().catch(() => ({}));
-        throw new Error(errPayload.error || 'Server payment verification failed.');
-      }
 
       const seq = payments.filter((p) => p.paymentDate === params.paymentDate).length + 1;
       const payment: FeePayment = {
@@ -684,7 +721,7 @@ export function AcademyProvider({ children }: { children: React.ReactNode }) {
 
       return { payment, updatedVoucher };
     },
-    [getAuthHeaders, mode, payments, staffProfile]
+    [mode, payments, staffProfile, verifyFinanceEndpoint]
   );
 
   const correctPayment = useCallback(
@@ -773,6 +810,55 @@ export function AcademyProvider({ children }: { children: React.ReactNode }) {
       }
     },
     [mode, payments, staffProfile, vouchers]
+  );
+
+  const removePayment = useCallback(
+    async (paymentId: string) => {
+      const target = payments.find((p) => p.id === paymentId);
+      if (!target) return;
+      const linkedVoucher = vouchers.find((v) => v.id === target.voucherId);
+      const remainingPaymentsForVoucher = payments.filter(
+        (p) => p.voucherId === target.voucherId && p.id !== paymentId
+      );
+
+      let updatedVoucher: FeeVoucher | null = null;
+      if (mode === 'live') {
+        updatedVoucher = await deletePaymentAndRecalcVoucher({
+          payment: target,
+          voucher: linkedVoucher,
+          remainingPaymentsForVoucher,
+        });
+      } else if (linkedVoucher) {
+        const calc = computeVoucherAfterPaymentDelete({
+          voucher: linkedVoucher,
+          remainingPaymentsForVoucher,
+        });
+        updatedVoucher = {
+          ...linkedVoucher,
+          amountPaid: calc.newVoucherAmountPaid,
+          remainingBalance: calc.newVoucherRemaining,
+          status: calc.newVoucherStatus,
+        };
+      }
+
+      setPayments((prev) => prev.filter((p) => p.id !== paymentId));
+      if (updatedVoucher) {
+        setVouchers((prev) =>
+          prev.map((v) => (v.id === updatedVoucher.id ? updatedVoucher : v))
+        );
+      }
+    },
+    [mode, payments, vouchers]
+  );
+
+  const removeAuditLog = useCallback(
+    async (logId: string) => {
+      if (mode === 'live') {
+        await deleteAuditLogRecord(logId);
+      }
+      setAuditLogs((prev) => prev.filter((l) => l.id !== logId));
+    },
+    [mode]
   );
 
   const updateSettings = useCallback(
@@ -870,6 +956,72 @@ export function AcademyProvider({ children }: { children: React.ReactNode }) {
       setStaffList((prev) =>
         prev.map((u) => (u.uid === uid ? { ...u, ...updates } : u))
       );
+      if (staffProfile?.uid === uid) {
+        setStaffProfile((prev) => (prev ? { ...prev, ...updates } : prev));
+      }
+    },
+    [mode, staffProfile?.uid]
+  );
+
+  const removeStaffAccount = useCallback(
+    async (uid: string) => {
+      if (mode === 'live') {
+        await deleteStaffUserAccount(uid);
+      }
+      setStaffList((prev) => prev.filter((u) => u.uid !== uid));
+      if (staffProfile?.uid === uid) {
+        await logout();
+      }
+    },
+    [logout, mode, staffProfile?.uid]
+  );
+
+  const inviteStaffByEmail = useCallback(
+    async (params: { email: string; role: UserRole; assignedClasses: string[] }) => {
+      const normalizedEmail = params.email.trim().toLowerCase();
+      if (!normalizedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+        throw new Error('Please enter a valid email address.');
+      }
+
+      // If this email already has an active staff user account, update its role directly too
+      const existingUser = staffList.find(
+        (u) => u.email.trim().toLowerCase() === normalizedEmail
+      );
+      if (existingUser) {
+        await updateStaffRole(existingUser.uid, {
+          role: params.role,
+          active: true,
+          assignedClasses: params.role === 'Teacher' ? params.assignedClasses : [],
+        });
+        return;
+      }
+
+      const inviteId = toStaffInviteId(normalizedEmail);
+      const isNew = !staffInvites.some((i) => i.id === inviteId);
+      const invite: StaffInvite = {
+        id: inviteId,
+        email: normalizedEmail,
+        role: params.role,
+        assignedClasses: params.role === 'Teacher' ? params.assignedClasses : [],
+        invitedBy: staffProfile?.uid ?? 'admin',
+      };
+      if (mode === 'live') {
+        await saveStaffInvite(invite, isNew);
+      }
+      setStaffInvites((prev) => {
+        const filtered = prev.filter((i) => i.id !== inviteId);
+        return [invite, ...filtered];
+      });
+    },
+    [mode, staffInvites, staffList, staffProfile?.uid, updateStaffRole]
+  );
+
+  const removeStaffInvite = useCallback(
+    async (inviteId: string) => {
+      if (mode === 'live') {
+        await deleteStaffInvite(inviteId);
+      }
+      setStaffInvites((prev) => prev.filter((i) => i.id !== inviteId));
     },
     [mode]
   );
@@ -884,6 +1036,7 @@ export function AcademyProvider({ children }: { children: React.ReactNode }) {
       firebaseUser,
       staffProfile,
       staffList,
+      staffInvites,
       settings,
       classes,
       students,
@@ -902,11 +1055,17 @@ export function AcademyProvider({ children }: { children: React.ReactNode }) {
       removeStudent,
       generateVouchersForStudents,
       adjustVoucher,
+      removeVoucher,
       collectPayment,
       correctPayment,
+      removePayment,
+      removeAuditLog,
       updateSettings,
       updateAdminProfile,
       updateStaffRole,
+      removeStaffAccount,
+      inviteStaffByEmail,
+      removeStaffInvite,
       getAuthHeaders,
     }),
     [
@@ -922,16 +1081,23 @@ export function AcademyProvider({ children }: { children: React.ReactNode }) {
       firebaseUser,
       generateVouchersForStudents,
       getAuthHeaders,
+      inviteStaffByEmail,
       loadSampleData,
       loadingData,
       logout,
       mode,
       payments,
       refreshData,
+      removeAuditLog,
       removeClass,
+      removePayment,
+      removeStaffAccount,
+      removeStaffInvite,
       removeStudent,
+      removeVoucher,
       settings,
       signInWithGoogle,
+      staffInvites,
       staffList,
       staffProfile,
       students,

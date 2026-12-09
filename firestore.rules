@@ -69,6 +69,19 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidStaffInvite(data, inviteId) {
+      return data.keys().hasAll(['id', 'email', 'role', 'assignedClasses', 'invitedBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'email', 'role', 'assignedClasses', 'invitedBy', 'createdAt', 'updatedAt'])
+        && data.id == inviteId
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && inviteId == data.email.lower().replace('[^a-z0-9_\\-]', '_')
+        && data.role in ['Administrator', 'Accountant', 'Teacher']
+        && isValidStringList(data.assignedClasses, 20)
+        && isValidId(data.invitedBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     function isValidAcademyClass(data, classId) {
       return data.keys().hasAll([
           'id', 'name', 'sections', 'monthlyTuitionFee', 'admissionFee',
@@ -295,9 +308,18 @@ service cloud.firestore {
           isAdmin() ||
           (
             request.auth.uid == userId
-            && incoming().role == 'Teacher'
+            && request.auth.token.email is string
+            && incoming().email.lower() == request.auth.token.email.lower()
             && incoming().active == true
-            && incoming().assignedClasses.size() == 0
+            && (
+              (incoming().role == 'Teacher' && incoming().assignedClasses.size() == 0)
+              ||
+              (
+                exists(/databases/$(database)/documents/staff_invites/$(request.auth.token.email.lower().replace('[^a-z0-9_\\-]', '_')))
+                && incoming().role == get(/databases/$(database)/documents/staff_invites/$(request.auth.token.email.lower().replace('[^a-z0-9_\\-]', '_'))).data.role
+                && incoming().assignedClasses == get(/databases/$(database)/documents/staff_invites/$(request.auth.token.email.lower().replace('[^a-z0-9_\\-]', '_'))).data.assignedClasses
+              )
+            )
           )
         );
       allow update: if isValidId(userId)
@@ -313,7 +335,32 @@ service cloud.firestore {
             && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoUrl', 'updatedAt'])
           )
         );
-      allow delete: if isValidId(userId) && isAdmin() && userId != request.auth.uid;
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    match /staff_invites/{inviteId} {
+      allow get: if isValidId(inviteId) && isSignedIn() && (
+        isAdmin() ||
+        (
+          request.auth.token.email is string
+          && inviteId == request.auth.token.email.lower().replace('[^a-z0-9_\\-]', '_')
+        )
+      );
+      allow list: if isAdmin();
+      allow create: if isValidId(inviteId)
+        && isAdmin()
+        && isValidStaffInvite(incoming(), inviteId)
+        && incoming().invitedBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(inviteId)
+        && isAdmin()
+        && isValidStaffInvite(incoming(), inviteId)
+        && incoming().id == existing().id
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(inviteId) && isAdmin();
     }
 
     match /classes/{classId} {
@@ -386,7 +433,7 @@ service cloud.firestore {
             'totalPayable', 'notes', 'updatedAt'
           ])
         );
-      allow delete: if false;
+      allow delete: if isValidId(voucherId) && isAccountant();
     }
 
     match /payments/{paymentId} {
@@ -414,7 +461,7 @@ service cloud.firestore {
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'amount', 'method', 'referenceNumber', 'status', 'remarks', 'updatedAt'
         ]);
-      allow delete: if false;
+      allow delete: if isValidId(paymentId) && isAccountant();
     }
 
     match /payment_audit_logs/{logId} {
@@ -427,7 +474,7 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && exists(/databases/$(database)/documents/payments/$(incoming().paymentId));
       allow update: if false;
-      allow delete: if false;
+      allow delete: if isValidId(logId) && isAdmin();
     }
 
     match /settings/{settingId} {

@@ -1,19 +1,34 @@
 import React, { useMemo, useState } from 'react';
-import { Edit2, FilePlus2, Printer, Search, X } from 'lucide-react';
+import { Calendar, Edit2, FilePlus2, Printer, Search, Trash2, X } from 'lucide-react';
 import { useAcademy } from '../context/AcademyContext';
 import type { FeeVoucher, VoucherStatus } from '../types/academy';
-import { calculateVoucherTotals, formatMonthLabel, formatPKR } from '../utils/finance';
+import {
+  calculateVoucherTotals,
+  formatMonthLabel,
+  formatPKR,
+  formatSectionLabel,
+  groupRecordsByMonth,
+  normalizeSectionCode,
+} from '../utils/finance';
 import { VoucherPrintModal } from './VoucherPrintModal';
 
 export function VouchersView() {
-  const { classes, students, vouchers, settings, generateVouchersForStudents, adjustVoucher } =
-    useAcademy();
+  const {
+    classes,
+    students,
+    vouchers,
+    settings,
+    generateVouchersForStudents,
+    adjustVoucher,
+    removeVoucher,
+  } = useAcademy();
 
   const today = new Date().toISOString().slice(0, 10);
   const defaultMonth = today.slice(0, 7);
 
-  const [genScope, setGenScope] = useState<'class' | 'individual'>('class');
+  const [genScope, setGenScope] = useState<'class' | 'section' | 'individual'>('class');
   const [selectedClassId, setSelectedClassId] = useState(classes[0]?.id ?? '');
+  const [selectedSection, setSelectedSection] = useState<'A' | 'B'>('A');
   const [selectedStudentId, setSelectedStudentId] = useState(students[0]?.id ?? '');
   const [feeMonth, setFeeMonth] = useState(defaultMonth);
   const [issueDate, setIssueDate] = useState(today);
@@ -33,26 +48,38 @@ export function VouchersView() {
   // Filter existing vouchers
   const [searchQuery, setSearchQuery] = useState('');
   const [monthFilter, setMonthFilter] = useState('all');
+  const [sectionFilter, setSectionFilter] = useState<'all' | 'A' | 'B'>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | VoucherStatus>('all');
   const [printVoucher, setPrintVoucher] = useState<FeeVoucher | null>(null);
 
-  // Adjustment modal
+  // Adjustment & Delete modals
   const [adjustTarget, setAdjustTarget] = useState<FeeVoucher | null>(null);
   const [adjFine, setAdjFine] = useState('0');
   const [adjDiscount, setAdjDiscount] = useState('0');
   const [adjNotes, setAdjNotes] = useState('');
 
+  const [deleteTarget, setDeleteTarget] = useState<FeeVoucher | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
   const activeStudents = useMemo(() => students.filter((s) => s.status === 'Active'), [students]);
+  const resolvedClassId = classes.some((c) => c.id === selectedClassId)
+    ? selectedClassId
+    : classes[0]?.id ?? '';
   const resolvedStudentId = activeStudents.some((s) => s.id === selectedStudentId)
     ? selectedStudentId
     : activeStudents[0]?.id ?? '';
 
   const targetStudents = useMemo(() => {
     if (genScope === 'class') {
-      return activeStudents.filter((s) => s.classId === selectedClassId);
+      return activeStudents.filter((s) => s.classId === resolvedClassId);
+    }
+    if (genScope === 'section') {
+      return activeStudents.filter(
+        (s) => s.classId === resolvedClassId && normalizeSectionCode(s.section) === selectedSection
+      );
     }
     return activeStudents.filter((s) => s.id === resolvedStudentId);
-  }, [activeStudents, genScope, resolvedStudentId, selectedClassId]);
+  }, [activeStudents, genScope, resolvedClassId, resolvedStudentId, selectedSection]);
 
   const availableMonths = useMemo(
     () => Array.from(new Set(vouchers.map((v) => v.feeMonth))).sort((a, b) => b.localeCompare(a)),
@@ -63,6 +90,7 @@ export function VouchersView() {
     const q = searchQuery.trim().toLowerCase();
     return vouchers.filter((v) => {
       if (monthFilter !== 'all' && v.feeMonth !== monthFilter) return false;
+      if (sectionFilter !== 'all' && normalizeSectionCode(v.section) !== sectionFilter) return false;
       if (statusFilter !== 'all' && v.status !== statusFilter) return false;
       if (!q) return true;
       return (
@@ -71,7 +99,12 @@ export function VouchersView() {
         v.rollNumber.toLowerCase().includes(q)
       );
     });
-  }, [monthFilter, searchQuery, statusFilter, vouchers]);
+  }, [monthFilter, searchQuery, sectionFilter, statusFilter, vouchers]);
+
+  const monthGroups = useMemo(
+    () => groupRecordsByMonth(filteredVouchers, (v) => v.feeMonth),
+    [filteredVouchers]
+  );
 
   const handleGenerate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -80,7 +113,7 @@ export function VouchersView() {
     if (targetStudents.length === 0) {
       setFeedback({
         type: 'err',
-        text: 'No active students found for the selected class or student.',
+        text: 'No active students found for the selected class, section, or student.',
       });
       return;
     }
@@ -148,6 +181,29 @@ export function VouchersView() {
     }
   };
 
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    setFeedback(null);
+    try {
+      const voucherNo = deleteTarget.voucherNumber;
+      await removeVoucher(deleteTarget.id);
+      setDeleteTarget(null);
+      setFeedback({
+        type: 'ok',
+        text: `Fee voucher ${voucherNo} has been deleted.`,
+      });
+    } catch (err) {
+      setFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Failed to delete fee voucher.',
+      });
+      setDeleteTarget(null);
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   const previewAdjMath = adjustTarget
     ? calculateVoucherTotals({
         monthlyFee: adjustTarget.monthlyFee,
@@ -166,9 +222,9 @@ export function VouchersView() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="font-display text-2xl font-bold text-[#6D0F24]">Generate Fee Vouchers</h1>
+        <h1 className="font-display text-2xl font-bold text-[#6D0F24]">Fee Vouchers (Month-Wise)</h1>
         <p className="text-sm text-slate-600 mt-0.5">
-          Issue monthly vouchers for a class or individual student with automatic arrears & duplicate protection
+          Issue monthly vouchers by class, section (Girls/Boys), or individual student with automatic arrears & duplicate protection
         </p>
       </div>
 
@@ -191,7 +247,7 @@ export function VouchersView() {
         className="bg-white border border-rose-100 rounded-lg p-6 space-y-5"
       >
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-rose-100 pb-4">
-          <div className="flex items-center gap-1 p-1 bg-[#FDF4F6] border border-rose-100 rounded-md">
+          <div className="flex flex-wrap items-center gap-1 p-1 bg-[#FDF4F6] border border-rose-100 rounded-md">
             <button
               type="button"
               onClick={() => setGenScope('class')}
@@ -200,6 +256,15 @@ export function VouchersView() {
               }`}
             >
               Entire Class
+            </button>
+            <button
+              type="button"
+              onClick={() => setGenScope('section')}
+              className={`px-3 py-1.5 text-xs font-semibold rounded transition-colors whitespace-nowrap cursor-pointer ${
+                genScope === 'section' ? 'bg-white text-[#6D0F24] shadow-sm' : 'text-slate-600'
+              }`}
+            >
+              Class & Section (Girls / Boys)
             </button>
             <button
               type="button"
@@ -217,25 +282,7 @@ export function VouchersView() {
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {genScope === 'class' ? (
-            <div>
-              <label htmlFor="v-class" className="block text-xs font-medium text-slate-700 mb-1">
-                Target Class *
-              </label>
-              <select
-                id="v-class"
-                value={selectedClassId}
-                onChange={(e) => setSelectedClassId(e.target.value)}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
-              >
-                {classes.map((cls) => (
-                  <option key={cls.id} value={cls.id}>
-                    {cls.name} ({formatPKR(cls.monthlyTuitionFee)}/mo)
-                  </option>
-                ))}
-              </select>
-            </div>
-          ) : (
+          {genScope === 'individual' ? (
             <div>
               <label htmlFor="v-student" className="block text-xs font-medium text-slate-700 mb-1">
                 Select Student *
@@ -248,11 +295,47 @@ export function VouchersView() {
               >
                 {activeStudents.map((st) => (
                   <option key={st.id} value={st.id}>
-                    {st.studentName} · {st.className} (Roll {st.rollNumber})
+                    {st.studentName} · {st.className} ({formatSectionLabel(st.section, true)})
                   </option>
                 ))}
               </select>
             </div>
+          ) : (
+            <>
+              <div>
+                <label htmlFor="v-class" className="block text-xs font-medium text-slate-700 mb-1">
+                  Target Class *
+                </label>
+                <select
+                  id="v-class"
+                  value={resolvedClassId}
+                  onChange={(e) => setSelectedClassId(e.target.value)}
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
+                >
+                  {classes.map((cls) => (
+                    <option key={cls.id} value={cls.id}>
+                      {cls.name} ({formatPKR(cls.monthlyTuitionFee)}/mo)
+                    </option>
+                  ))}
+                </select>
+              </div>
+              {genScope === 'section' && (
+                <div>
+                  <label htmlFor="v-section" className="block text-xs font-medium text-slate-700 mb-1">
+                    Target Section *
+                  </label>
+                  <select
+                    id="v-section"
+                    value={selectedSection}
+                    onChange={(e) => setSelectedSection(e.target.value as 'A' | 'B')}
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
+                  >
+                    <option value="A">Section A (Girls)</option>
+                    <option value="B">Section B (Boys)</option>
+                  </select>
+                </div>
+              )}
+            </>
           )}
 
           <div>
@@ -377,11 +460,11 @@ export function VouchersView() {
         </div>
       </form>
 
-      {/* Issued Vouchers Table */}
-      <div className="bg-white border border-rose-100 rounded-lg p-5 space-y-4">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+      {/* Month-Wise Issued Vouchers */}
+      <div className="bg-white border border-rose-100 rounded-lg p-5 space-y-5">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <h2 className="font-display text-base font-semibold text-[#6D0F24]">
-            Issued Fee Vouchers ({filteredVouchers.length})
+            Issued Fee Vouchers by Month ({filteredVouchers.length})
           </h2>
           <div className="flex flex-wrap items-center gap-2.5">
             <div className="relative">
@@ -412,6 +495,16 @@ export function VouchersView() {
               ))}
             </select>
             <select
+              aria-label="Filter vouchers by section"
+              value={sectionFilter}
+              onChange={(e) => setSectionFilter(e.target.value as 'all' | 'A' | 'B')}
+              className="px-3 py-1.5 text-sm border border-rose-200 rounded-md bg-white"
+            >
+              <option value="all">All Sections</option>
+              <option value="A">Section A (Girls)</option>
+              <option value="B">Section B (Boys)</option>
+            </select>
+            <select
               aria-label="Filter vouchers by status"
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value as 'all' | VoucherStatus)}
@@ -425,95 +518,169 @@ export function VouchersView() {
           </div>
         </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="bg-[#FDF4F6] border-b border-rose-100 text-xs font-semibold text-[#6D0F24]">
-                <th className="py-2.5 px-3">Voucher No</th>
-                <th className="py-2.5 px-3">Student</th>
-                <th className="py-2.5 px-3">Class</th>
-                <th className="py-2.5 px-3">Month</th>
-                <th className="py-2.5 px-3 text-right">Total Payable</th>
-                <th className="py-2.5 px-3 text-right">Paid</th>
-                <th className="py-2.5 px-3 text-right">Balance</th>
-                <th className="py-2.5 px-3">Status</th>
-                <th className="py-2.5 px-3 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-rose-50 text-sm">
-              {filteredVouchers.map((v) => (
-                <tr key={v.id} className="hover:bg-[#FDF4F6]/60">
-                  <td className="py-2.5 px-3 font-mono text-xs font-semibold text-[#6D0F24] whitespace-nowrap">
-                    {v.voucherNumber}
-                  </td>
-                  <td className="py-2.5 px-3">
-                    <div className="font-medium text-slate-900">{v.studentName}</div>
-                    <div className="text-xs text-slate-500">Roll {v.rollNumber}</div>
-                  </td>
-                  <td className="py-2.5 px-3 text-slate-700 whitespace-nowrap">
-                    {v.className} ({v.section})
-                  </td>
-                  <td className="py-2.5 px-3 text-slate-700 whitespace-nowrap">
-                    {formatMonthLabel(v.feeMonth)}
-                  </td>
-                  <td className="py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap">
-                    {formatPKR(v.totalPayable)}
-                  </td>
-                  <td className="py-2.5 px-3 text-right font-mono tabular-nums text-[#16A34A] whitespace-nowrap">
-                    {formatPKR(v.amountPaid)}
-                  </td>
-                  <td className="py-2.5 px-3 text-right font-mono tabular-nums font-semibold text-[#9E1B32] whitespace-nowrap">
-                    {formatPKR(v.remainingBalance)}
-                  </td>
-                  <td className="py-2.5 px-3 whitespace-nowrap">
-                    <span
-                      className={`text-xs font-semibold ${
-                        v.status === 'Paid'
-                          ? 'text-[#16A34A]'
-                          : v.status === 'Partial'
-                          ? 'text-[#D97706]'
-                          : 'text-[#9E1B32]'
-                      }`}
-                    >
-                      {v.status}
-                    </span>
-                  </td>
-                  <td className="py-2.5 px-3 text-right whitespace-nowrap">
-                    <div className="inline-flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        aria-label={`Print Voucher ${v.voucherNumber}`}
-                        onClick={() => setPrintVoucher(v)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-[#6D0F24] border border-rose-200 rounded hover:bg-[#FDF4F6] whitespace-nowrap cursor-pointer"
-                      >
-                        <Printer className="w-3.5 h-3.5" />
-                        <span>3-Copy Slip</span>
-                      </button>
-                      {v.status !== 'Paid' && (
-                        <button
-                          type="button"
-                          aria-label={`Adjust Voucher ${v.voucherNumber}`}
-                          onClick={() => openAdjust(v)}
-                          className="p-1.5 text-slate-600 hover:text-[#6D0F24] hover:bg-[#FDF4F6] rounded cursor-pointer"
-                          title="Adjust Fine / Discount"
-                        >
-                          <Edit2 className="w-3.5 h-3.5" />
-                        </button>
-                      )}
+        {monthGroups.length > 0 ? (
+          <div className="space-y-6">
+            {monthGroups.map((group) => {
+              const groupPayable = group.items.reduce((s, v) => s + v.totalPayable, 0);
+              const groupPaid = group.items.reduce((s, v) => s + v.amountPaid, 0);
+              const groupBalance = group.items.reduce((s, v) => s + v.remainingBalance, 0);
+              return (
+                <div key={group.month} className="border border-rose-100 rounded-lg overflow-hidden">
+                  <div className="bg-[#FDF4F6] border-b border-rose-100 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Calendar className="w-4 h-4 text-[#6D0F24]" />
+                      <h3 className="font-display text-sm font-bold text-[#6D0F24]">
+                        {group.label}
+                      </h3>
+                      <span className="text-xs text-slate-600">
+                        · {group.items.length} voucher{group.items.length === 1 ? '' : 's'}
+                      </span>
                     </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          {filteredVouchers.length === 0 && (
-            <p className="py-10 text-center text-sm text-slate-500">No vouchers found.</p>
-          )}
-        </div>
+                    <div className="flex flex-wrap items-center gap-4 text-xs font-mono tabular-nums">
+                      <span className="text-slate-600">
+                        Payable: <strong className="text-[#6D0F24]">{formatPKR(groupPayable)}</strong>
+                      </span>
+                      <span className="text-slate-600">
+                        Collected: <strong className="text-[#16A34A]">{formatPKR(groupPaid)}</strong>
+                      </span>
+                      <span className="text-slate-600">
+                        Balance: <strong className="text-[#9E1B32]">{formatPKR(groupBalance)}</strong>
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left border-collapse">
+                      <thead>
+                        <tr className="bg-white border-b border-rose-100 text-xs font-semibold text-slate-600">
+                          <th className="py-2.5 px-3">Voucher No</th>
+                          <th className="py-2.5 px-3">Student</th>
+                          <th className="py-2.5 px-3">Class & Section</th>
+                          <th className="py-2.5 px-3 text-right">Total Payable</th>
+                          <th className="py-2.5 px-3 text-right">Paid</th>
+                          <th className="py-2.5 px-3 text-right">Balance</th>
+                          <th className="py-2.5 px-3">Status</th>
+                          <th className="py-2.5 px-3 text-right">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-rose-50 text-sm">
+                        {group.items.map((v) => (
+                          <tr key={v.id} className="hover:bg-[#FDF4F6]/60">
+                            <td className="py-2.5 px-3 font-mono text-xs font-semibold text-[#6D0F24] whitespace-nowrap">
+                              {v.voucherNumber}
+                            </td>
+                            <td className="py-2.5 px-3">
+                              <div className="font-medium text-slate-900">{v.studentName}</div>
+                              <div className="text-xs text-slate-500">Roll {v.rollNumber}</div>
+                            </td>
+                            <td className="py-2.5 px-3 text-slate-700 whitespace-nowrap">
+                              <div>{v.className}</div>
+                              <div className="text-xs text-slate-500">{formatSectionLabel(v.section, true)}</div>
+                            </td>
+                            <td className="py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap">
+                              {formatPKR(v.totalPayable)}
+                            </td>
+                            <td className="py-2.5 px-3 text-right font-mono tabular-nums text-[#16A34A] whitespace-nowrap">
+                              {formatPKR(v.amountPaid)}
+                            </td>
+                            <td className="py-2.5 px-3 text-right font-mono tabular-nums font-semibold text-[#9E1B32] whitespace-nowrap">
+                              {formatPKR(v.remainingBalance)}
+                            </td>
+                            <td className="py-2.5 px-3 whitespace-nowrap">
+                              <span
+                                className={`text-xs font-semibold ${
+                                  v.status === 'Paid'
+                                    ? 'text-[#16A34A]'
+                                    : v.status === 'Partial'
+                                    ? 'text-[#D97706]'
+                                    : 'text-[#9E1B32]'
+                                }`}
+                              >
+                                {v.status}
+                              </span>
+                            </td>
+                            <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                              <div className="inline-flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  aria-label={`Print Voucher ${v.voucherNumber}`}
+                                  onClick={() => setPrintVoucher(v)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-[#6D0F24] border border-rose-200 rounded hover:bg-[#FDF4F6] whitespace-nowrap cursor-pointer"
+                                >
+                                  <Printer className="w-3.5 h-3.5" />
+                                  <span>A4 3-Copy</span>
+                                </button>
+                                {v.status !== 'Paid' && (
+                                  <button
+                                    type="button"
+                                    aria-label={`Adjust Voucher ${v.voucherNumber}`}
+                                    onClick={() => openAdjust(v)}
+                                    className="p-1.5 text-slate-600 hover:text-[#6D0F24] hover:bg-[#FDF4F6] rounded cursor-pointer"
+                                    title="Adjust Fine / Discount"
+                                  >
+                                    <Edit2 className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  aria-label={`Delete Voucher ${v.voucherNumber}`}
+                                  onClick={() => setDeleteTarget(v)}
+                                  className="p-1.5 text-slate-600 hover:text-[#9E1B32] hover:bg-rose-50 rounded cursor-pointer"
+                                  title="Delete Voucher"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <p className="py-10 text-center text-sm text-slate-500">No vouchers found.</p>
+        )}
       </div>
 
       {printVoucher && (
         <VoucherPrintModal voucher={printVoucher} onClose={() => setPrintVoucher(null)} />
+      )}
+
+      {/* Delete Voucher Confirmation Modal */}
+      {deleteTarget && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
+          <div role="dialog" aria-modal="true" className="bg-white rounded-lg border border-rose-200 max-w-md w-full p-6">
+            <h2 className="font-display text-lg font-bold text-[#6D0F24] mb-2">
+              Delete Fee Voucher
+            </h2>
+            <p className="text-sm text-slate-600 mb-5">
+              Are you sure you want to delete voucher <strong className="font-mono">{deleteTarget.voucherNumber}</strong>{' '}
+              for <strong>{deleteTarget.studentName}</strong> ({formatMonthLabel(deleteTarget.feeMonth)})?
+            </p>
+            <div className="flex justify-end gap-3">
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => setDeleteTarget(null)}
+                className="px-4 py-2 text-sm border border-rose-200 rounded-md text-slate-700 hover:bg-[#FDF4F6] cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => void handleConfirmDelete()}
+                className="px-4 py-2 text-sm font-semibold bg-[#9E1B32] text-white rounded-md hover:bg-[#7F1327] disabled:opacity-60 whitespace-nowrap cursor-pointer"
+              >
+                {deleting ? 'Deleting...' : 'Delete Voucher'}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {adjustTarget && previewAdjMath && (

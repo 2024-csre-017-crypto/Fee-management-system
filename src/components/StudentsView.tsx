@@ -2,7 +2,13 @@ import React, { useMemo, useState } from 'react';
 import { Archive, Edit2, Eye, Plus, Search, Trash2, Upload, X } from 'lucide-react';
 import { useAcademy } from '../context/AcademyContext';
 import type { Student, StudentStatus } from '../types/academy';
-import { formatMonthLabel, formatPKR } from '../utils/finance';
+import {
+  CAMPUS_SECTIONS,
+  formatMonthLabel,
+  formatPKR,
+  formatSectionLabel,
+  normalizeSectionCode,
+} from '../utils/finance';
 
 export function StudentsView() {
   const {
@@ -22,6 +28,7 @@ export function StudentsView() {
 
   const [searchQuery, setSearchQuery] = useState('');
   const [classFilter, setClassFilter] = useState('all');
+  const [sectionFilter, setSectionFilter] = useState<'all' | 'A' | 'B'>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | StudentStatus>('all');
 
   const [modalOpen, setModalOpen] = useState(false);
@@ -54,6 +61,7 @@ export function StudentsView() {
     const q = searchQuery.trim().toLowerCase();
     return students.filter((st) => {
       if (classFilter !== 'all' && st.classId !== classFilter) return false;
+      if (sectionFilter !== 'all' && normalizeSectionCode(st.section) !== sectionFilter) return false;
       if (statusFilter !== 'all' && st.status !== statusFilter) return false;
       if (!q) return true;
       return (
@@ -63,7 +71,7 @@ export function StudentsView() {
         st.fatherName.toLowerCase().includes(q)
       );
     });
-  }, [classFilter, searchQuery, statusFilter, students]);
+  }, [classFilter, searchQuery, sectionFilter, statusFilter, students]);
 
   const openAddModal = () => {
     const defaultClass = classes[0];
@@ -259,6 +267,20 @@ export function StudentsView() {
           ))}
         </select>
 
+        <label htmlFor="student-section-filter" className="sr-only">
+          Filter by section
+        </label>
+        <select
+          id="student-section-filter"
+          value={sectionFilter}
+          onChange={(e) => setSectionFilter(e.target.value as 'all' | 'A' | 'B')}
+          className="px-3 py-2 text-sm border border-rose-200 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-[#6D0F24]"
+        >
+          <option value="all">All Sections (Girls & Boys)</option>
+          <option value="A">Section A (Girls)</option>
+          <option value="B">Section B (Boys)</option>
+        </select>
+
         <label htmlFor="student-status-filter" className="sr-only">
           Filter by status
         </label>
@@ -330,7 +352,10 @@ export function StudentsView() {
                       <div className="text-slate-500">{st.admissionNumber}</div>
                     </td>
                     <td className="py-3 px-3 whitespace-nowrap text-slate-700">
-                      {st.className} · {st.section}
+                      <span className="font-medium">{st.className}</span>
+                      <span className="text-xs text-slate-500 block">
+                        {formatSectionLabel(st.section)}
+                      </span>
                     </td>
                     <td className="py-3 px-3 text-xs text-slate-600 whitespace-nowrap">
                       <div>{st.contactNumber}</div>
@@ -522,16 +547,24 @@ export function StudentsView() {
                 </div>
                 <div>
                   <label htmlFor="stu-section" className="block text-xs font-medium text-slate-700 mb-1">
-                    Section *
+                    Section (Girls / Boys) *
                   </label>
-                  <input
+                  <select
                     id="stu-section"
-                    type="text"
                     required
                     value={section}
                     onChange={(e) => setSection(e.target.value)}
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md"
-                  />
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
+                  >
+                    {CAMPUS_SECTIONS.map((sec) => (
+                      <option key={sec.code} value={sec.code}>
+                        {sec.label}
+                      </option>
+                    ))}
+                    {section && !CAMPUS_SECTIONS.some((s) => s.code === section) && (
+                      <option value={section}>{formatSectionLabel(section)}</option>
+                    )}
+                  </select>
                 </div>
                 <div>
                   <label htmlFor="stu-contact" className="block text-xs font-medium text-slate-700 mb-1">
@@ -707,7 +740,8 @@ export function StudentsView() {
                   Student Fee History · {historyStudent.studentName}
                 </h2>
                 <p className="text-xs text-slate-500">
-                  {historyStudent.className} ({historyStudent.section}) · Roll {historyStudent.rollNumber} · Adm {historyStudent.admissionNumber}
+                  {historyStudent.className} · {formatSectionLabel(historyStudent.section)} · Roll{' '}
+                  {historyStudent.rollNumber} · Adm {historyStudent.admissionNumber}
                 </p>
               </div>
               <button

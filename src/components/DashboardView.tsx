@@ -15,7 +15,7 @@ import {
 import { ArrowRight, Database, FilePlus2, CreditCard, Users } from 'lucide-react';
 import { useAcademy } from '../context/AcademyContext';
 import type { NavTab } from '../types/academy';
-import { computeDashboardMetrics, formatMonthLabel, formatPKR } from '../utils/finance';
+import { computeDashboardMetrics, formatMonthLabel, formatPKR, groupRecordsByMonth } from '../utils/finance';
 
 export function DashboardView({ onNavigate }: { onNavigate: (tab: NavTab) => void }) {
   const {
@@ -54,6 +54,26 @@ export function DashboardView({ onNavigate }: { onNavigate: (tab: NavTab) => voi
     ],
     [metrics]
   );
+
+  const monthSummaryRows = useMemo(() => {
+    return groupRecordsByMonth(vouchers, (v) => v.feeMonth).map((group) => {
+      const generated = group.items.reduce((s, v) => s + v.totalPayable, 0);
+      const collected = group.items.reduce((s, v) => s + v.amountPaid, 0);
+      const outstanding = group.items.reduce((s, v) => s + v.remainingBalance, 0);
+      const paidCount = group.items.filter((v) => v.status === 'Paid').length;
+      const rate = generated > 0 ? Math.round((collected / generated) * 100) : 0;
+      return {
+        month: group.month,
+        label: group.label,
+        voucherCount: group.items.length,
+        paidCount,
+        generated,
+        collected,
+        outstanding,
+        rate,
+      };
+    });
+  }, [vouchers]);
 
   const recentPayments = useMemo(() => payments.slice(0, 8), [payments]);
 
@@ -345,6 +365,72 @@ export function DashboardView({ onNavigate }: { onNavigate: (tab: NavTab) => voi
             )}
           </div>
         </div>
+      </div>
+
+      {/* Month-Wise Fee Ledger Summary Table */}
+      <div className="bg-white border border-rose-100 rounded-lg p-5">
+        <div className="flex items-center justify-between gap-4 mb-4">
+          <div>
+            <h2 className="font-display text-base font-semibold text-[#6D0F24]">
+              Month-Wise Fee Summary
+            </h2>
+            <p className="text-xs text-slate-500">
+              Billing, collection, and outstanding balances organized month-wise (newest first)
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate('generate-vouchers')}
+            className="text-xs font-semibold text-[#6D0F24] hover:underline whitespace-nowrap cursor-pointer"
+          >
+            Manage Vouchers
+          </button>
+        </div>
+
+        {monthSummaryRows.length > 0 ? (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-sm">
+              <thead>
+                <tr className="bg-[#FDF4F6] border-b border-rose-100 text-xs font-semibold text-[#6D0F24]">
+                  <th className="py-2.5 px-3">Fee Month</th>
+                  <th className="py-2.5 px-3">Vouchers</th>
+                  <th className="py-2.5 px-3 text-right">Generated</th>
+                  <th className="py-2.5 px-3 text-right">Collected</th>
+                  <th className="py-2.5 px-3 text-right">Outstanding</th>
+                  <th className="py-2.5 px-3 text-right">Recovery</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-rose-50">
+                {monthSummaryRows.map((row) => (
+                  <tr key={row.month} className="hover:bg-[#FDF4F6]/60">
+                    <td className="py-2.5 px-3 font-semibold text-[#6D0F24] whitespace-nowrap">
+                      {row.label}
+                    </td>
+                    <td className="py-2.5 px-3 text-xs text-slate-600 whitespace-nowrap">
+                      {row.paidCount}/{row.voucherCount} settled
+                    </td>
+                    <td className="py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap">
+                      {formatPKR(row.generated)}
+                    </td>
+                    <td className="py-2.5 px-3 text-right font-mono tabular-nums font-semibold text-[#16A34A] whitespace-nowrap">
+                      {formatPKR(row.collected)}
+                    </td>
+                    <td className="py-2.5 px-3 text-right font-mono tabular-nums font-semibold text-[#9E1B32] whitespace-nowrap">
+                      {formatPKR(row.outstanding)}
+                    </td>
+                    <td className="py-2.5 px-3 text-right font-mono tabular-nums text-xs text-slate-700 whitespace-nowrap">
+                      {row.rate}%
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div className="py-8 text-center text-sm text-slate-500">
+            No monthly billing summary available yet.
+          </div>
+        )}
       </div>
 
       {/* Class-wise Collection Chart + Recent Transactions */}

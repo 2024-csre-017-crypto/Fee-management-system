@@ -2,12 +2,20 @@ import React, { useMemo, useState } from 'react';
 import { Download, FileSpreadsheet, Phone } from 'lucide-react';
 import { useAcademy } from '../context/AcademyContext';
 import { exportReportExcel, exportReportPDF } from '../utils/exports';
-import { computeDefaulters, formatMonthLabel, formatPKR } from '../utils/finance';
+import {
+  CAMPUS_SECTIONS,
+  computeDefaulters,
+  formatMonthLabel,
+  formatPKR,
+  formatSectionLabel,
+  normalizeSectionCode,
+} from '../utils/finance';
 
 export function DefaultersView({ onGoToCollection }: { onGoToCollection: () => void }) {
   const { classes, students, vouchers, payments, settings } = useAcademy();
 
   const [classFilter, setClassFilter] = useState('all');
+  const [sectionFilter, setSectionFilter] = useState('all');
   const [monthFilter, setMonthFilter] = useState('all');
   const [minOutstanding, setMinOutstanding] = useState('0');
 
@@ -16,15 +24,15 @@ export function DefaultersView({ onGoToCollection }: { onGoToCollection: () => v
     [vouchers]
   );
 
-  const defaulters = useMemo(
-    () =>
-      computeDefaulters(students, vouchers, payments, {
-        classId: classFilter,
-        month: monthFilter === 'all' ? undefined : monthFilter,
-        minOutstanding: Number(minOutstanding || 0),
-      }),
-    [classFilter, minOutstanding, monthFilter, payments, students, vouchers]
-  );
+  const defaulters = useMemo(() => {
+    const base = computeDefaulters(students, vouchers, payments, {
+      classId: classFilter,
+      month: monthFilter === 'all' ? undefined : monthFilter,
+      minOutstanding: Number(minOutstanding || 0),
+    });
+    if (sectionFilter === 'all') return base;
+    return base.filter((d) => normalizeSectionCode(d.section) === sectionFilter);
+  }, [classFilter, minOutstanding, monthFilter, payments, sectionFilter, students, vouchers]);
 
   const totalOutstanding = useMemo(
     () => defaulters.reduce((sum, d) => sum + d.totalOutstandingAmount, 0),
@@ -35,11 +43,11 @@ export function DefaultersView({ onGoToCollection }: { onGoToCollection: () => v
     exportReportPDF({
       title: 'Defaulter Students Report',
       subtitle: `Total Defaulters: ${defaulters.length} · Total Outstanding: ${formatPKR(totalOutstanding)}`,
-      columns: ['Student Name', 'Father Name', 'Class', 'Contact', 'Unpaid Months', 'Outstanding (PKR)', 'Last Payment'],
+      columns: ['Student Name', 'Father Name', 'Class & Section', 'Contact', 'Unpaid Months', 'Outstanding (PKR)', 'Last Payment'],
       rows: defaulters.map((d) => [
         d.studentName,
         d.fatherName,
-        `${d.className} (${d.section})`,
+        `${d.className} (${formatSectionLabel(d.section, true)})`,
         d.contactNumber,
         d.unpaidMonths.map(formatMonthLabel).join(', '),
         d.totalOutstandingAmount,
@@ -53,12 +61,12 @@ export function DefaultersView({ onGoToCollection }: { onGoToCollection: () => v
   const handleExportExcel = () => {
     exportReportExcel({
       sheetName: 'Defaulters',
-      columns: ['Student Name', 'Father Name', 'Roll No', 'Class', 'Contact', 'Unpaid Months', 'Outstanding (PKR)', 'Last Payment'],
+      columns: ['Student Name', 'Father Name', 'Roll No', 'Class & Section', 'Contact', 'Unpaid Months', 'Outstanding (PKR)', 'Last Payment'],
       rows: defaulters.map((d) => [
         d.studentName,
         d.fatherName,
         d.rollNumber,
-        `${d.className} (${d.section})`,
+        `${d.className} (${formatSectionLabel(d.section, true)})`,
         d.contactNumber,
         d.unpaidMonths.join(', '),
         d.totalOutstandingAmount,
@@ -102,7 +110,7 @@ export function DefaultersView({ onGoToCollection }: { onGoToCollection: () => v
       </div>
 
       {/* Filters */}
-      <div className="bg-white border border-rose-100 rounded-lg p-4 grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div className="bg-white border border-rose-100 rounded-lg p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div>
           <label htmlFor="def-class" className="block text-xs font-medium text-slate-700 mb-1">
             Filter by Class
@@ -117,6 +125,25 @@ export function DefaultersView({ onGoToCollection }: { onGoToCollection: () => v
             {classes.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div>
+          <label htmlFor="def-section" className="block text-xs font-medium text-slate-700 mb-1">
+            Filter by Section
+          </label>
+          <select
+            id="def-section"
+            value={sectionFilter}
+            onChange={(e) => setSectionFilter(e.target.value)}
+            className="w-full px-3 py-2 text-sm border border-slate-300 rounded-md bg-white"
+          >
+            <option value="all">All Sections (Girls & Boys)</option>
+            {CAMPUS_SECTIONS.map((sec) => (
+              <option key={sec.code} value={sec.code}>
+                {sec.label}
               </option>
             ))}
           </select>
@@ -164,7 +191,7 @@ export function DefaultersView({ onGoToCollection }: { onGoToCollection: () => v
               <thead>
                 <tr className="bg-[#FDF4F6] border-b border-rose-100 text-xs font-semibold text-[#6D0F24]">
                   <th className="py-3 px-4">Student & Father Name</th>
-                  <th className="py-3 px-3">Class</th>
+                  <th className="py-3 px-3">Class & Section</th>
                   <th className="py-3 px-3">Contact Number</th>
                   <th className="py-3 px-3">Unpaid Months</th>
                   <th className="py-3 px-3">Last Payment Date</th>
@@ -182,7 +209,10 @@ export function DefaultersView({ onGoToCollection }: { onGoToCollection: () => v
                       </div>
                     </td>
                     <td className="py-3 px-3 text-slate-700 whitespace-nowrap">
-                      {d.className} ({d.section})
+                      {d.className} ·{' '}
+                      <span className="text-xs font-medium text-[#6D0F24]">
+                        {formatSectionLabel(d.section, true)}
+                      </span>
                     </td>
                     <td className="py-3 px-3 font-mono text-xs text-slate-700 whitespace-nowrap">
                       <span className="inline-flex items-center gap-1">
