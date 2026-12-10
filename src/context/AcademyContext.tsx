@@ -53,9 +53,11 @@ import {
   computeVoucherAfterPaymentDelete,
   generateReceiptNumber,
   generateVoucherNumber,
+  roundMoney,
   toStaffInviteId,
   validatePaymentInput,
   validateStudentInput,
+  validateVoucherInput,
 } from '../utils/finance';
 import { createTestingSampleDataset, DEFAULT_ACADEMY_SETTINGS } from '../utils/sampleSeed';
 
@@ -345,39 +347,8 @@ export function AcademyProvider({ children }: { children: React.ReactNode }) {
     };
   }, [firebaseUser, mode]);
 
-  /**
-   * Calls optional Express financial verification endpoint when hosted with backend middleware.
-   * On static deployments (e.g. Vercel SPA without Express /api/*) or non-JSON 404/405 responses,
-   * deterministic client calculation + Firestore Security Rules enforce exact totals server-side.
-   */
-  const verifyFinanceEndpoint = useCallback(
-    async (endpoint: string, payload: unknown) => {
-      try {
-        const headers = await getAuthHeaders();
-        const res = await fetch(endpoint, {
-          method: 'POST',
-          headers,
-          body: JSON.stringify(payload),
-        });
-        const contentType = res.headers.get('content-type') || '';
-        if (!contentType.includes('application/json')) {
-          return;
-        }
-        if (res.ok) {
-          return;
-        }
-        const errPayload = (await res.json().catch(() => ({}))) as { error?: string };
-        if (res.status === 400 && errPayload.error) {
-          throw new Error(errPayload.error);
-        }
-      } catch (err) {
-        if (err instanceof Error && !/fetch|network|abort|failed/i.test(err.message)) {
-          throw err;
-        }
-      }
-    },
-    [getAuthHeaders]
-  );
+  // Financial validation is executed deterministically via validateVoucherInput / validatePaymentInput
+  // and enforced server-side in Firestore Security Rules, ensuring full compatibility on static hosts (Netlify/Vercel).
 
   const loadSampleData = useCallback(async () => {
     if (mode === 'sandbox') {
@@ -512,23 +483,46 @@ export function AcademyProvider({ children }: { children: React.ReactNode }) {
         }
 
         const cls = classMap.get(st.classId);
-        const examFee = params.includeClassOtherCharges ? cls?.examFee ?? 0 : 0;
-        const computerFee = params.includeClassOtherCharges ? cls?.computerFee ?? 0 : 0;
-        const miscCharges = params.includeClassOtherCharges ? cls?.miscCharges ?? 0 : 0;
-        const previousArrears = params.includeArrears
-          ? computeStudentArrears(st.id, vouchers, params.feeMonth)
-          : 0;
-        const discount = params.customDiscount !== null ? params.customDiscount : st.defaultDiscount;
+        const monthlyFee = roundMoney(st.monthlyFee);
+        const examFee = roundMoney(params.includeClassOtherCharges ? cls?.examFee ?? 0 : 0);
+        const computerFee = roundMoney(params.includeClassOtherCharges ? cls?.computerFee ?? 0 : 0);
+        const miscCharges = roundMoney(params.includeClassOtherCharges ? cls?.miscCharges ?? 0 : 0);
+        const previousArrears = roundMoney(
+          params.includeArrears ? computeStudentArrears(st.id, vouchers, params.feeMonth) : 0
+        );
+        const fine = roundMoney(params.customFine);
+        const discount = roundMoney(
+          params.customDiscount !== null ? params.customDiscount : st.defaultDiscount
+        );
 
-        const math = calculateVoucherTotals({
-          monthlyFee: st.monthlyFee,
+        const validationErr = validateVoucherInput({
+          feeMonth: params.feeMonth,
+          issueDate: params.issueDate,
+          dueDate: params.dueDate,
+          monthlyFee,
           admissionFee: 0,
           registrationFee: 0,
           examFee,
           computerFee,
           miscCharges,
           previousArrears,
-          fine: params.customFine,
+          fine,
+          discount,
+          amountPaid: 0,
+        });
+        if (validationErr) {
+          throw new Error(validationErr);
+        }
+
+        const math = calculateVoucherTotals({
+          monthlyFee,
+          admissionFee: 0,
+          registrationFee: 0,
+          examFee,
+          computerFee,
+          miscCharges,
+          previousArrears,
+          fine,
           discount,
           amountPaid: 0,
         });
@@ -551,7 +545,7 @@ export function AcademyProvider({ children }: { children: React.ReactNode }) {
           feeMonth: params.feeMonth,
           issueDate: params.issueDate,
           dueDate: params.dueDate,
-          monthlyFee: st.monthlyFee,
+          monthlyFee,
           admissionFee: 0,
           registrationFee: 0,
           examFee,
@@ -559,7 +553,7 @@ export function AcademyProvider({ children }: { children: React.ReactNode }) {
           miscCharges,
           otherCharges: math.otherCharges,
           previousArrears,
-          fine: params.customFine,
+          fine,
           discount,
           totalPayable: math.totalPayable,
           amountPaid: 0,
@@ -567,12 +561,8 @@ export function AcademyProvider({ children }: { children: React.ReactNode }) {
           status: math.status,
           notes: params.notes.slice(0, 300),
           isSampleData: false,
-          createdBy: staffProfile?.uid ?? 'system',
+          createdBy: firebaseUser?.uid ?? staffProfile?.uid ?? 'system',
         });
-      }
-
-      if (toCreate.length > 0) {
-        await verifyFinanceEndpoint('/api/finance/verify-voucher', toCreate[0]);
       }
 
       if (mode === 'live' && toCreate.length > 0) {
@@ -589,11 +579,32 @@ export function AcademyProvider({ children }: { children: React.ReactNode }) {
 
       return { createdCount: toCreate.length, skippedCount };
     },
-    [classes, mode, staffProfile, verifyFinanceEndpoint, vouchers]
+    [classes, firebaseUser?.uid, mode, staffProfile, vouchers]
   );
 
   const adjustVoucher = useCallback(
     async (voucher: FeeVoucher, updates: { fine: number; discount: number; notes: string }) => {
+      const cleanFine = roundMoney(updates.fine);
+      const cleanDiscount = roundMoney(updates.discount);
+      const validationErr = validateVoucherInput({
+        feeMonth: voucher.feeMonth,
+        issueDate: voucher.issueDate,
+        dueDate: voucher.dueDate,
+        monthlyFee: voucher.monthlyFee,
+        admissionFee: voucher.admissionFee,
+        registrationFee: voucher.registrationFee,
+        examFee: voucher.examFee,
+        computerFee: voucher.computerFee,
+        miscCharges: voucher.miscCharges,
+        previousArrears: voucher.previousArrears,
+        fine: cleanFine,
+        discount: cleanDiscount,
+        amountPaid: voucher.amountPaid,
+      });
+      if (validationErr) {
+        throw new Error(validationErr);
+      }
+
       const math = calculateVoucherTotals({
         monthlyFee: voucher.monthlyFee,
         admissionFee: voucher.admissionFee,
@@ -602,21 +613,15 @@ export function AcademyProvider({ children }: { children: React.ReactNode }) {
         computerFee: voucher.computerFee,
         miscCharges: voucher.miscCharges,
         previousArrears: voucher.previousArrears,
-        fine: updates.fine,
-        discount: updates.discount,
+        fine: cleanFine,
+        discount: cleanDiscount,
         amountPaid: voucher.amountPaid,
-      });
-
-      await verifyFinanceEndpoint('/api/finance/verify-voucher', {
-        ...voucher,
-        fine: updates.fine,
-        discount: updates.discount,
       });
 
       const updated: FeeVoucher = {
         ...voucher,
-        fine: updates.fine,
-        discount: updates.discount,
+        fine: cleanFine,
+        discount: cleanDiscount,
         notes: updates.notes.slice(0, 300),
         totalPayable: math.totalPayable,
         amountPaid: math.amountPaid,
@@ -625,13 +630,17 @@ export function AcademyProvider({ children }: { children: React.ReactNode }) {
       };
 
       if (mode === 'live') {
-        await updateVoucherAdjustments(voucher, updates);
+        await updateVoucherAdjustments(voucher, {
+          fine: cleanFine,
+          discount: cleanDiscount,
+          notes: updates.notes,
+        });
       }
 
       setVouchers((prev) => prev.map((v) => (v.id === updated.id ? updated : v)));
       return updated;
     },
-    [mode, verifyFinanceEndpoint]
+    [mode]
   );
 
   const removeVoucher = useCallback(
@@ -660,13 +669,6 @@ export function AcademyProvider({ children }: { children: React.ReactNode }) {
         paymentDate: params.paymentDate,
       });
       if (err) throw new Error(err);
-
-      await verifyFinanceEndpoint('/api/finance/verify-payment', {
-        amount: params.amount,
-        remainingBalance: params.voucher.remainingBalance,
-        method: params.method,
-        paymentDate: params.paymentDate,
-      });
 
       const seq = payments.filter((p) => p.paymentDate === params.paymentDate).length + 1;
       const payment: FeePayment = {
@@ -721,7 +723,7 @@ export function AcademyProvider({ children }: { children: React.ReactNode }) {
 
       return { payment, updatedVoucher };
     },
-    [mode, payments, staffProfile, verifyFinanceEndpoint]
+    [mode, payments, staffProfile]
   );
 
   const correctPayment = useCallback(

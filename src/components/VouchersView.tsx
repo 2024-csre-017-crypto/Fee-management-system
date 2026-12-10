@@ -127,8 +127,12 @@ export function VouchersView() {
         dueDate,
         includeClassOtherCharges: includeOtherCharges,
         includeArrears,
-        customFine: Number(customFine || 0),
-        customDiscount: useCustomDiscount ? Number(customDiscount || 0) : null,
+        customFine: Number.isFinite(Number(customFine)) ? Math.max(0, Number(customFine)) : 0,
+        customDiscount: useCustomDiscount
+          ? Number.isFinite(Number(customDiscount))
+            ? Math.max(0, Number(customDiscount))
+            : 0
+          : null,
         notes,
       });
 

@@ -259,6 +259,52 @@ export function validateStudentInput(
   return null;
 }
 
+export function validateVoucherInput(params: {
+  feeMonth: string;
+  issueDate: string;
+  dueDate: string;
+  monthlyFee: number;
+  admissionFee?: number;
+  registrationFee?: number;
+  examFee?: number;
+  computerFee?: number;
+  miscCharges?: number;
+  previousArrears?: number;
+  fine?: number;
+  discount?: number;
+  amountPaid?: number;
+}): string | null {
+  if (!/^\d{4}-\d{2}$/.test(params.feeMonth)) {
+    return 'Fee month must be in YYYY-MM format.';
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(params.issueDate)) {
+    return 'Issue date must be in YYYY-MM-DD format.';
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(params.dueDate)) {
+    return 'Due date must be in YYYY-MM-DD format.';
+  }
+  const fields = [
+    params.monthlyFee,
+    params.admissionFee ?? 0,
+    params.registrationFee ?? 0,
+    params.examFee ?? 0,
+    params.computerFee ?? 0,
+    params.miscCharges ?? 0,
+    params.previousArrears ?? 0,
+    params.fine ?? 0,
+    params.discount ?? 0,
+    params.amountPaid ?? 0,
+  ];
+  if (fields.some((n) => !Number.isFinite(n) || n < 0)) {
+    return 'All fee components must be valid non-negative numbers.';
+  }
+  const math = calculateVoucherTotals(params);
+  if ((params.amountPaid ?? 0) > math.totalPayable) {
+    return 'Amount paid cannot exceed total payable.';
+  }
+  return null;
+}
+
 export function validatePaymentInput(params: {
   amount: number;
   remainingBalance: number;

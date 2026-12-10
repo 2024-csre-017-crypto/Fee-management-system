@@ -12,6 +12,7 @@ import {
   toStaffInviteId,
   validatePaymentInput,
   validateStudentInput,
+  validateVoucherInput,
 } from './finance';
 import type { AcademyClass, FeePayment, FeeVoucher, Student } from '../types/academy';
 
@@ -491,5 +492,43 @@ test('groupRecordsByMonth and section helpers format month-wise and girls/boys s
     ]
   );
 });
+
+test('validateVoucherInput enforces valid dates, non-negative numbers, and balance constraints', () => {
+  assert.equal(
+    validateVoucherInput({
+      feeMonth: '2026-12',
+      issueDate: '2026-12-01',
+      dueDate: '2026-12-10',
+      monthlyFee: 5000,
+      examFee: 500,
+      fine: 100,
+      discount: 200,
+      amountPaid: 0,
+    }),
+    null
+  );
+
+  assert.match(
+    validateVoucherInput({
+      feeMonth: '2026-12',
+      issueDate: '2026-12-01',
+      dueDate: '2026-12-10',
+      monthlyFee: -100,
+    }) ?? '',
+    /non-negative numbers/
+  );
+
+  assert.match(
+    validateVoucherInput({
+      feeMonth: '2026-12',
+      issueDate: '2026-12-01',
+      dueDate: '2026-12-10',
+      monthlyFee: 1000,
+      amountPaid: 1500,
+    }) ?? '',
+    /cannot exceed total payable/
+  );
+});
+
 
 
